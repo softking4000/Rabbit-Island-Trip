@@ -73,12 +73,13 @@
         </div>
       </div>
 
-      <!-- 4) 초등 3~6학년 암산 암호 퀴즈 모달 -->
+      <!-- 4) 초등 3~6학년 암산 암호 퀴즈 모달 (2회 실패 시 퍼즐 초기화!) -->
       <div id="quizModal" class="overlay-screen hidden">
         <div class="quiz-card">
           <div class="quiz-header">
             <span class="title-sub" id="quizGradeTag">초등 3~6학년 암산 암호</span>
             <h3 id="quizTitle">🔒 숨겨진 보물상자 암호</h3>
+            <div class="quiz-attempts" id="quizAttempts">⚠️ 남은 기회: 2 / 2 (2번 틀리면 퍼즐 초기화!)</div>
           </div>
           <div class="quiz-question" id="quizQuestion">14 × 6 = ?</div>
           <div class="quiz-choices" id="quizChoices"></div>

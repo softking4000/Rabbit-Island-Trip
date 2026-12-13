@@ -34,6 +34,7 @@
   const quizModal = document.getElementById("quizModal");
   const quizGradeTag = document.getElementById("quizGradeTag");
   const quizTitle = document.getElementById("quizTitle");
+  const quizAttempts = document.getElementById("quizAttempts");
   const quizQuestion = document.getElementById("quizQuestion");
   const quizChoices = document.getElementById("quizChoices");
   const quizInput = document.getElementById("quizInput");
@@ -115,16 +116,18 @@
     gateOpen: false,
   };
 
-  // 챕터 3 (대장인어 보스전 아레나) 상태
+  // 챕터 3 (대장인어 보스전 아레나 — 3페이즈 · 6패턴 · 3배 난이도!)
   const ARENA_MARGIN = 68;
   let bossState = {
     x: 400,
     y: 155,
-    hp: 15,
-    maxHp: 15,
-    phase: 1,
-    action: "idle", // "idle" | "dash_prep" | "dash" | "ring"
-    actionTimer: 60,
+    hp: 30,
+    maxHp: 30,
+    phase: 1, // 1: 30~21, 2: 20~11, 3: 10~1 (광폭화!)
+    action: "idle", // "idle" | "dash_prep" | "dash" | "triple_prep" | "triple_dash" | "ring" | "spiral"
+    actionTimer: 45,
+    comboLeft: 0,
+    spiralAngle: 0,
     dashVx: 0,
     dashVy: 0,
     targetX: 400,
@@ -134,9 +137,10 @@
     defeatTimer: 0,
     choiceOpened: false,
     bullets: [],
+    mines: [], // 신규 패턴: 시한부 심해 성게 지뢰 장판!
     minions: [],
     onigiri: null,
-    onigiriSpawnTimer: 360,
+    onigiriSpawnTimer: 780,
   };
 
   // 엔딩 상태
@@ -161,7 +165,10 @@
     current: null,
     title: "",
     topic: "spear",
+    wrongCount: 0,
+    maxWrong: 2,
     onSolved: null,
+    onReset: null,
   };
 
   const keys = {};
@@ -247,11 +254,13 @@
     bossState = {
       x: 400,
       y: 155,
-      hp: 15,
-      maxHp: 15,
+      hp: 30,
+      maxHp: 30,
       phase: 1,
       action: "idle",
-      actionTimer: 65,
+      actionTimer: 45,
+      comboLeft: 0,
+      spiralAngle: 0,
       dashVx: 0,
       dashVy: 0,
       targetX: 400,
@@ -261,9 +270,10 @@
       defeatTimer: 0,
       choiceOpened: false,
       bullets: [],
+      mines: [],
       minions: [],
       onigiri: null,
-      onigiriSpawnTimer: 340,
+      onigiriSpawnTimer: 780,
     };
   }
 
@@ -447,13 +457,27 @@
   }
 
   // --------------------------------------------------------------------------
-  // 4. 초등 3~6학년 암산 암호 퀴즈 모달
+  // 4. 초등 3~6학년 암산 암호 퀴즈 모달 (2번 실패 시 퍼즐 즉시 초기화!)
   // --------------------------------------------------------------------------
-  function openMathQuiz(title, topic, onSolved) {
+  function updateQuizAttemptBadge() {
+    const remain = Math.max(0, quizState.maxWrong - quizState.wrongCount);
+    if (remain <= 1) {
+      quizAttempts.textContent = `🚨 마지막 기회! (${remain} / ${quizState.maxWrong}) — 한 번 더 틀리면 퍼즐 초기화!`;
+      quizAttempts.classList.add("danger");
+    } else {
+      quizAttempts.textContent = `⚠️ 남은 기회: ${remain} / ${quizState.maxWrong} (2번 틀리면 퍼즐 초기화!)`;
+      quizAttempts.classList.remove("danger");
+    }
+  }
+
+  function openMathQuiz(title, topic, onSolved, onReset = null) {
     quizState.active = true;
     quizState.title = title;
     quizState.topic = topic;
+    quizState.wrongCount = 0;
     quizState.onSolved = onSolved;
+    quizState.onReset = onReset;
+    updateQuizAttemptBadge();
     loadNewQuizProblem();
     quizModal.classList.remove("hidden");
     setTimeout(() => quizInput.focus(), 50);
@@ -494,8 +518,29 @@
       closeMathQuiz();
       if (cb) cb();
     } else {
+      quizState.wrongCount += 1;
+      updateQuizAttemptBadge();
+
+      // 2번 이상 풀지 못하면 퍼즐 즉시 초기화!!
+      if (quizState.wrongCount >= quizState.maxWrong) {
+        Audio.playSfx("hurt");
+        const titleBackup = quizState.title;
+        const resetCb = quizState.onReset;
+        closeMathQuiz();
+        if (resetCb) resetCb();
+        openDialogue(
+          "🚨 암호 퍼즐 초기화!",
+          [
+            `[${titleBackup}]의 암산 암호를 2번 틀려서 보안 장치가 작동했습니다!`,
+            "퍼즐이 완전히 초기화되어 새로운 암호로 변경되었습니다. 마음을 가다듬고 다시 도전해 보세요!",
+          ],
+          sprites.objects.chestClosed
+        );
+        return;
+      }
+
       Audio.playSfx("wrong");
-      quizFeedback.textContent = `아쉬워요! (${num}은(는) 아니에요) 💡 힌트를 보거나 다시 암산해 보세요!`;
+      quizFeedback.textContent = `❌ 오답! (${num}은 아니에요) 남은 기회 1번! 한 번 더 틀리면 퍼즐이 초기화됩니다!`;
       quizFeedback.className = "quiz-feedback";
       quizInput.select();
     }
@@ -503,7 +548,9 @@
 
   function closeMathQuiz() {
     quizState.active = false;
+    quizState.wrongCount = 0;
     quizState.onSolved = null;
+    quizState.onReset = null;
     quizModal.classList.add("hidden");
   }
 
@@ -571,6 +618,8 @@
 
     if (mode !== "boss") {
       for (const obj of getCurrentObjects()) {
+        // passable: true인 비밀 위장 덤불(fakeBush)은 통과 가능!
+        if (obj.passable || obj.radius <= 0) continue;
         const ox = obj.tx * TILE_SIZE;
         const oy = obj.ty * TILE_SIZE + 8;
         if (Math.hypot(nx - ox, footY - oy) < obj.radius + 13) return false;
@@ -583,7 +632,7 @@
     if (player.invulnTimer > 0 || mode === "gameover" || mode === "ending") return;
     Audio.playSfx("hurt");
     player.hp = Math.max(0, player.hp - dmg);
-    player.invulnTimer = 55;
+    player.invulnTimer = 38; // 3배 난이도: 무적 시간 단축!
     const dx = player.x - fromX;
     const dy = player.y - fromY;
     const d = Math.hypot(dx, dy) || 1;
@@ -621,16 +670,29 @@
         const ix = item.tx * TILE_SIZE;
         const iy = item.ty * TILE_SIZE;
         if (Math.hypot(player.x - ix, player.y - iy) < 68) {
-          openMathQuiz(item.name, item.quizTopic, () => {
-            item.collected = true;
-            Audio.playSfx("fanfare");
-            spawnParticles(ix, iy, "#ffe066", 24, 4.0);
-            if (item.kind === "spear") player.hasSpear = true;
-            else if (item.kind === "suit") player.hasSuit = true;
-            else if (item.kind === "letter") player.hasLetter = true;
-            updateHud();
-            openDialogue(item.name, item.pickupLines, sprites.items[item.kind]);
-          });
+          openMathQuiz(
+            item.name,
+            item.quizTopic,
+            () => {
+              item.collected = true;
+              Audio.playSfx("fanfare");
+              spawnParticles(ix, iy, "#ffe066", 24, 4.0);
+              if (item.kind === "spear") player.hasSpear = true;
+              else if (item.kind === "suit") player.hasSuit = true;
+              else if (item.kind === "letter") player.hasLetter = true;
+              updateHud();
+              openDialogue(item.name, item.pickupLines, sprites.items[item.kind]);
+            },
+            () => {
+              // 2회 실패 초기화 시 상자에서 붉은 경보 스파크 & 토끼 살짝 튕겨남!
+              spawnParticles(ix, iy, "#ff4d6a", 20, 4.0);
+              const dx = player.x - ix;
+              const dy = player.y - iy;
+              const d = Math.hypot(dx, dy) || 1;
+              player.knockX = (dx / d) * 6.5;
+              player.knockY = (dy / d) * 6.5;
+            }
+          );
           return;
         }
       }
@@ -747,7 +809,7 @@
       if (bossState.onigiri && player.hp < player.maxHp) {
         const o = bossState.onigiri;
         if (Math.hypot(player.x - o.x, player.y - o.y) < 38) {
-          player.hp = Math.min(player.maxHp, player.hp + 2);
+          player.hp = Math.min(player.maxHp, player.hp + 1);
           Audio.playSfx("fanfare");
           spawnParticles(o.x, o.y, "#ffe066", 16, 3.2);
           bossState.onigiri = null;
@@ -767,7 +829,7 @@
         item.collected = true;
         Audio.playSfx("fanfare");
         spawnParticles(ix, iy, "#ffe066", 16, 3.2);
-        if (item.kind === "onigiri") player.hp = Math.min(player.maxHp, player.hp + 2);
+        if (item.kind === "onigiri") player.hp = Math.min(player.maxHp, player.hp + 1);
         updateHud();
         openDialogue(item.name, item.pickupLines, sprites.items[item.kind]);
         return;
@@ -795,14 +857,20 @@
           Audio.playSfx("hit");
           spawnParticles(bossState.x, bossState.y, "#fff8eb", 16, 4.0);
 
-          if (bossState.hp <= 8 && bossState.phase === 1) {
+          if (bossState.hp <= 20 && bossState.phase === 1) {
             bossState.phase = 2;
-            spawnParticles(bossState.x, bossState.y, "#ff5c70", 26, 4.8);
+            spawnParticles(bossState.x, bossState.y, "#ff5c70", 28, 5.0);
+            Audio.playSfx("switch");
+          } else if (bossState.hp <= 10 && bossState.phase === 2) {
+            bossState.phase = 3;
+            spawnParticles(bossState.x, bossState.y, "#ff2a55", 36, 5.6);
+            Audio.playSfx("splash");
           }
 
           if (bossState.hp <= 0) {
             bossState.defeated = true;
             bossState.bullets = [];
+            bossState.mines = [];
             bossState.minions = [];
             Audio.playSfx("victory");
             spawnParticles(bossState.x, bossState.y, "#ffe066", 34, 5.0);
@@ -810,10 +878,10 @@
             openDialogue(
               "대장인어",
               [
-                "으으… 졌다냥…! 내 숟가락이 작은 토끼의 돌창에 밀리다니…",
+                "으으… 졌다냥…! 3페이즈 전력까지 다 썼는데 작은 토끼의 돌창에 밀리다니…",
                 "이제… 어쩔 셈이냥? 나를 이대로 처리할 셈이냥… 아니면 할 말이 있냥?",
               ],
-              sprites.bossPortrait.smug,
+              sprites.bossPortrait.defeated || sprites.bossPortrait.smug,
               () => openBossChoiceModal()
             );
           }
@@ -886,7 +954,8 @@
       const dist = Math.hypot(player.x - e.x, player.y - e.y);
       let vx = 0;
       let vy = 0;
-      const canChase = mode === "base" ? dist < 220 : dist < 210 && player.y > 11.2 * TILE_SIZE;
+      // 3배 난이도: 추격 거리 확대 + 숲 경비 인어도 적극적으로 추격!
+      const canChase = mode === "base" ? dist < 310 : dist < 290;
       e.isChasing = canChase;
 
       if (canChase) {
@@ -924,8 +993,9 @@
     const row = Math.floor((player.y + 14) / TILE_SIZE);
     if (row >= 0 && row < Maps.BASE_GRID.length && col >= 0 && col < Maps.BASE_GRID[0].length) {
       const ch = Maps.BASE_GRID[row][col];
-      if (ch === ">" && canWalkTo(player.x + 1.55, player.y)) player.x += 1.55;
-      else if (ch === "<" && canWalkTo(player.x - 1.55, player.y)) player.x -= 1.55;
+      // 3배 난이도: 해류 밀어내기 강화!
+      if (ch === ">" && canWalkTo(player.x + 2.35, player.y)) player.x += 2.35;
+      else if (ch === "<" && canWalkTo(player.x - 2.35, player.y)) player.x -= 2.35;
     }
 
     baseState.urchins.forEach((u) => {
@@ -941,12 +1011,16 @@
       c.timer += 1;
       if (c.timer >= c.period) {
         c.timer = 0;
-        baseState.bullets.push({
-          x: c.tx * TILE_SIZE + c.dirX * 22,
-          y: c.ty * TILE_SIZE + c.dirY * 22,
-          vx: c.dirX * 3.1,
-          vy: c.dirY * 3.1,
-          life: 200,
+        const baseAng = Math.atan2(c.dirY, c.dirX);
+        const angles = c.spread ? [baseAng - 0.28, baseAng, baseAng + 0.28] : [baseAng];
+        angles.forEach((ang) => {
+          baseState.bullets.push({
+            x: c.tx * TILE_SIZE + c.dirX * 22,
+            y: c.ty * TILE_SIZE + c.dirY * 22,
+            vx: Math.cos(ang) * 4.4,
+            vy: Math.sin(ang) * 4.4,
+            life: 200,
+          });
         });
       }
     });
@@ -1000,7 +1074,7 @@
     }
   }
 
-  /** 챕터 3: 대장인어 보스전 AI & 탄막 & 주먹밥 지원 */
+  /** 챕터 3: 대장인어 보스전 AI (3페이즈 · 6가지 패턴 · 3배 난이도!) */
   function updateBossBattle() {
     baseState.bubbles.forEach((b) => {
       b.y -= b.spd;
@@ -1016,7 +1090,7 @@
     }
     if (bossState.hurtTimer > 0) bossState.hurtTimer -= 1;
 
-    // 주기적으로 회복용 해초 주먹밥 1개 스폰 (초등학생도 끝까지 재미있게 클리어 가능!)
+    // 3배 난이도: 회복 주먹밥 스폰 간격 길어짐 (HP +1)
     if (!bossState.onigiri) {
       bossState.onigiriSpawnTimer -= 1;
       if (bossState.onigiriSpawnTimer <= 0) {
@@ -1024,95 +1098,176 @@
           x: 150 + Math.random() * 500,
           y: 160 + Math.random() * 240,
         };
-        bossState.onigiriSpawnTimer = 520;
+        bossState.onigiriSpawnTimer = 820;
       }
     }
 
-    // 보스 행동 패턴 상태 머신
     bossState.actionTimer -= 1;
-    const isP2 = bossState.phase === 2;
+    const ph = bossState.phase; // 1, 2, 3
+    const cool = ph === 3 ? 28 : ph === 2 ? 38 : 48;
 
     if (bossState.action === "idle") {
-      // 천천히 유영하며 토끼 쪽을 견제
-      const ang = globalTick * 0.03;
-      const tx = 400 + Math.cos(ang) * 190;
-      const ty = 170 + Math.sin(ang * 1.4) * 55;
-      bossState.x += (tx - bossState.x) * 0.03;
-      bossState.y += (ty - bossState.y) * 0.03;
+      // 빠르게 유영하며 압박
+      const ang = globalTick * (0.035 + ph * 0.008);
+      const tx = 400 + Math.cos(ang) * 210;
+      const ty = 175 + Math.sin(ang * 1.5) * 65;
+      bossState.x += (tx - bossState.x) * 0.045;
+      bossState.y += (ty - bossState.y) * 0.045;
 
       if (bossState.actionTimer <= 0) {
         const roll = Math.random();
         const aliveMinions = bossState.minions.filter((m) => !m.defeated).length;
-        if (isP2 && aliveMinions < 2 && roll < 0.25) {
-          // 2페이즈 꼬마 인어 소환!
+
+        if (ph >= 2 && aliveMinions < (ph === 3 ? 3 : 2) && roll < 0.16) {
+          // 패턴 3: 꼬마 인어 소환 (HP 3, 속도 2.0)
           bossState.minions.push({
             id: `minion_${globalTick}`,
-            x: bossState.x + (Math.random() < 0.5 ? -55 : 55),
+            x: bossState.x + (Math.random() < 0.5 ? -60 : 60),
             y: bossState.y + 30,
-            hp: 2,
-            maxHp: 2,
-            speed: 1.5,
+            hp: 3,
+            maxHp: 3,
+            speed: 1.95 + ph * 0.15,
             hurtTimer: 0,
             defeated: false,
           });
-          spawnParticles(bossState.x, bossState.y, "#ffb3c6", 18, 3.6);
+          spawnParticles(bossState.x, bossState.y, "#ffb3c6", 18, 3.8);
           Audio.playSfx("switch");
-          bossState.actionTimer = 55;
-        } else if (roll < 0.62) {
-          // 패턴 1: 숟가락 돌진 준비!
+          bossState.actionTimer = cool;
+        } else if (roll < 0.34) {
+          // 신규 패턴 4: 🌀 나선형 소용돌이 탄막!
+          bossState.action = "spiral";
+          bossState.actionTimer = ph === 3 ? 65 : 52;
+          bossState.spiralAngle = Math.atan2(player.y - bossState.y, player.x - bossState.x);
+          Audio.playSfx("splash");
+        } else if (roll < 0.52) {
+          // 신규 패턴 6: 🌊 시한부 심해 성게 지뢰 폭격! (토끼 주변 포함 3~5개 장판!)
+          const mineCount = ph === 3 ? 5 : ph === 2 ? 4 : 3;
+          for (let i = 0; i < mineCount; i++) {
+            const mx = i === 0 ? player.x : 120 + Math.random() * 560;
+            const my = i === 0 ? player.y : 130 + Math.random() * 280;
+            bossState.mines.push({
+              x: Math.max(ARENA_MARGIN + 25, Math.min(canvas.width - ARENA_MARGIN - 25, mx)),
+              y: Math.max(ARENA_MARGIN + 35, Math.min(canvas.height - ARENA_MARGIN - 25, my)),
+              timer: ph === 3 ? 46 : 56,
+              maxTimer: ph === 3 ? 46 : 56,
+              exploded: false,
+            });
+          }
+          Audio.playSfx("switch");
+          bossState.actionTimer = cool;
+        } else if (ph >= 2 && roll < 0.72) {
+          // 신규 패턴 5: ⚡ 3연속 지그재그 숟가락 콤보 돌진!
+          bossState.action = "triple_prep";
+          bossState.comboLeft = ph === 3 ? 3 : 2;
+          bossState.targetX = player.x;
+          bossState.targetY = player.y;
+          bossState.actionTimer = 24;
+        } else if (roll < 0.87) {
+          // 패턴 1: 고속 숟가락 돌진
           bossState.action = "dash_prep";
           bossState.targetX = player.x;
           bossState.targetY = player.y;
-          bossState.actionTimer = isP2 ? 32 : 42;
+          bossState.actionTimer = ph === 3 ? 22 : ph === 2 ? 28 : 34;
         } else {
-          // 패턴 2: 원형 물방울·음표 파동 발사!
+          // 패턴 2: 강화 2연발 원형 물방울 파동!
           bossState.action = "ring";
-          bossState.actionTimer = 35;
-          const count = isP2 ? 10 : 8;
-          const baseAng = Math.atan2(player.y - bossState.y, player.x - bossState.x);
-          for (let i = 0; i < count; i++) {
-            const a = baseAng + (Math.PI * 2 * i) / count;
-            bossState.bullets.push({
-              x: bossState.x,
-              y: bossState.y,
-              vx: Math.cos(a) * (isP2 ? 3.2 : 2.7),
-              vy: Math.sin(a) * (isP2 ? 3.2 : 2.7),
-              life: 210,
-              color: i % 2 === 0 ? "#ff96ae" : "#9ef9ff",
-            });
-          }
+          bossState.actionTimer = 36;
+          fireBossRing(ph === 3 ? 14 : ph === 2 ? 12 : 10, 0, 3.2 + ph * 0.45);
           Audio.playSfx("splash");
         }
       }
-    } else if (bossState.action === "dash_prep") {
+    } else if (bossState.action === "dash_prep" || bossState.action === "triple_prep") {
       if (bossState.actionTimer <= 0) {
         const dx = bossState.targetX - bossState.x;
         const dy = bossState.targetY - bossState.y;
         const d = Math.hypot(dx, dy) || 1;
-        const spd = isP2 ? 6.6 : 5.6;
+        const spd = bossState.action === "triple_prep" ? 7.8 + ph * 0.5 : 6.4 + ph * 0.6;
         bossState.dashVx = (dx / d) * spd;
         bossState.dashVy = (dy / d) * spd;
-        bossState.action = "dash";
-        bossState.actionTimer = 36;
+        bossState.action = bossState.action === "triple_prep" ? "triple_dash" : "dash";
+        bossState.actionTimer = 28;
         Audio.playSfx("spear");
       }
-    } else if (bossState.action === "dash") {
+    } else if (bossState.action === "dash" || bossState.action === "triple_dash") {
       const nx = bossState.x + bossState.dashVx;
       const ny = bossState.y + bossState.dashVy;
       if (nx > ARENA_MARGIN + 20 && nx < canvas.width - ARENA_MARGIN - 20) bossState.x = nx;
       if (ny > ARENA_MARGIN + 20 && ny < canvas.height - ARENA_MARGIN - 20) bossState.y = ny;
 
-      if (globalTick % 4 === 0) {
-        spawnParticles(bossState.x, bossState.y, "#f0c8ab", 3, 1.5);
+      if (globalTick % 3 === 0) {
+        spawnParticles(bossState.x, bossState.y, "#ff96ae", 3, 1.8);
       }
       if (bossState.actionTimer <= 0) {
-        bossState.action = "idle";
-        bossState.actionTimer = isP2 ? 58 : 75;
+        if (bossState.action === "triple_dash" && bossState.comboLeft > 1) {
+          bossState.comboLeft -= 1;
+          bossState.action = "triple_prep";
+          bossState.targetX = player.x;
+          bossState.targetY = player.y;
+          bossState.actionTimer = 18;
+        } else {
+          bossState.action = "idle";
+          bossState.actionTimer = cool;
+        }
       }
     } else if (bossState.action === "ring") {
+      // 중간 타이밍에 엇갈린 2차 파동 발사!
+      if (bossState.actionTimer === 18) {
+        fireBossRing(ph === 3 ? 14 : ph === 2 ? 12 : 10, 0.25, 3.5 + ph * 0.45);
+        Audio.playSfx("splash");
+      }
       if (bossState.actionTimer <= 0) {
         bossState.action = "idle";
-        bossState.actionTimer = isP2 ? 52 : 70;
+        bossState.actionTimer = cool;
+      }
+    } else if (bossState.action === "spiral") {
+      // 중앙으로 이동하며 나선형 소용돌이 탄막 연사!
+      bossState.x += (400 - bossState.x) * 0.08;
+      bossState.y += (230 - bossState.y) * 0.08;
+      if (bossState.actionTimer % 8 === 0) {
+        const arms = ph === 3 ? 5 : 4;
+        for (let i = 0; i < arms; i++) {
+          const a = bossState.spiralAngle + (Math.PI * 2 * i) / arms;
+          bossState.bullets.push({
+            x: bossState.x,
+            y: bossState.y,
+            vx: Math.cos(a) * (3.3 + ph * 0.35),
+            vy: Math.sin(a) * (3.3 + ph * 0.35),
+            life: 210,
+            color: i % 2 === 0 ? "#ffd166" : "#ff6b8b",
+          });
+        }
+        bossState.spiralAngle += 0.32;
+        Audio.playSfx("talk");
+      }
+      if (bossState.actionTimer <= 0) {
+        bossState.action = "idle";
+        bossState.actionTimer = cool;
+      }
+    }
+
+    // 시한부 심해 성게 지뢰 장판 업데이트!
+    for (let i = bossState.mines.length - 1; i >= 0; i--) {
+      const mn = bossState.mines[i];
+      mn.timer -= 1;
+      if (mn.timer <= 0) {
+        // 폭발! 근처 피해 + 십자 물방울 탄막 4발 확산!
+        spawnParticles(mn.x, mn.y, "#c453e8", 20, 4.4);
+        Audio.playSfx("hit");
+        if (Math.hypot(player.x - mn.x, player.y - mn.y) < 52) {
+          damagePlayer(mn.x, mn.y, 1);
+        }
+        for (let k = 0; k < 4; k++) {
+          const a = (Math.PI / 2) * k + (ph === 3 ? Math.PI / 4 : 0);
+          bossState.bullets.push({
+            x: mn.x,
+            y: mn.y,
+            vx: Math.cos(a) * 3.8,
+            vy: Math.sin(a) * 3.8,
+            life: 160,
+            color: "#c88cff",
+          });
+        }
+        bossState.mines.splice(i, 1);
       }
     }
 
@@ -1152,6 +1307,22 @@
       m.y += ((player.y - m.y) / d) * m.speed;
       if (d < 34) damagePlayer(m.x, m.y, 1);
     });
+  }
+
+  /** 원형 탄막 헬퍼 */
+  function fireBossRing(count, angleOffset, speed) {
+    const baseAng = Math.atan2(player.y - bossState.y, player.x - bossState.x) + angleOffset;
+    for (let i = 0; i < count; i++) {
+      const a = baseAng + (Math.PI * 2 * i) / count;
+      bossState.bullets.push({
+        x: bossState.x,
+        y: bossState.y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        life: 220,
+        color: i % 2 === 0 ? "#ff96ae" : "#9ef9ff",
+      });
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1423,13 +1594,34 @@
       const o = bossState.onigiri;
       drawShadow(o.x, o.y - 4, 14, 5);
       ctx.drawImage(sprites.items.onigiri, Math.round(o.x - 24), Math.round(o.y - 24 + floatY), 48, 48);
-      drawTag(o.x, o.y - 38 + floatY, "🍙 HP+2", "rgba(22, 122, 111, 0.92)");
+      drawTag(o.x, o.y - 38 + floatY, "🍙 HP+1", "rgba(22, 122, 111, 0.92)");
     }
 
-    // 숟가락 돌진 예고선 (dash_prep)
-    if (bossState.action === "dash_prep" && !bossState.defeated) {
+    // 시한부 심해 성게 지뢰 경고 장판 렌더링!
+    bossState.mines.forEach((mn) => {
+      const ratio = 1 - mn.timer / mn.maxTimer;
       ctx.save();
-      ctx.strokeStyle = "rgba(255, 70, 95, 0.78)";
+      ctx.fillStyle = `rgba(217, 44, 90, ${0.18 + ratio * 0.32})`;
+      ctx.beginPath();
+      ctx.arc(mn.x, mn.y, 46, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#ff5c8a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(mn.x, mn.y, 46, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "#ffe066";
+      ctx.beginPath();
+      ctx.arc(mn.x, mn.y, Math.max(4, 46 * (1 - ratio)), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      drawTag(mn.x, mn.y - 12, "⚠️ 폭발 임박!", "rgba(180, 25, 65, 0.9)");
+    });
+
+    // 숟가락 돌진 / 3연속 콤보 예고선
+    if ((bossState.action === "dash_prep" || bossState.action === "triple_prep") && !bossState.defeated) {
+      ctx.save();
+      ctx.strokeStyle = bossState.action === "triple_prep" ? "rgba(255, 224, 60, 0.9)" : "rgba(255, 70, 95, 0.82)";
       ctx.lineWidth = 5;
       ctx.setLineDash([10, 8]);
       ctx.beginPath();
@@ -1437,7 +1629,14 @@
       ctx.lineTo(bossState.targetX, bossState.targetY);
       ctx.stroke();
       ctx.restore();
-      drawTag(bossState.x, bossState.y - 68, "💢 숟가락 돌진!!", "rgba(217, 44, 62, 0.96)");
+      drawTag(
+        bossState.x,
+        bossState.y - 68,
+        bossState.action === "triple_prep" ? `⚡ 연속 숟가락 콤보 (${bossState.comboLeft}회)!` : "💢 숟가락 돌진!!",
+        "rgba(217, 44, 62, 0.96)"
+      );
+    } else if (bossState.action === "spiral" && !bossState.defeated) {
+      drawTag(bossState.x, bossState.y - 68, "🌀 소용돌이 음표 탄막!!", "rgba(155, 50, 210, 0.95)");
     }
 
     // 소환 미니 인어들
@@ -1458,8 +1657,11 @@
     } else if (bossState.hurtTimer > 0 && sprites.bossDefeat) {
       bossImg = sprites.bossDefeat[0];
       if (Math.floor(bossState.hurtTimer / 2) % 2 === 0) ctx.filter = "brightness(1.9)";
-    } else if ((bossState.action === "dash_prep" || bossState.action === "dash" || bossState.action === "ring") && sprites.bossAttack) {
-      bossImg = sprites.bossAttack[Math.floor(globalTick / 8) % sprites.bossAttack.length];
+    } else if (
+      ["dash_prep", "dash", "triple_prep", "triple_dash", "ring", "spiral"].includes(bossState.action) &&
+      sprites.bossAttack
+    ) {
+      bossImg = sprites.bossAttack[Math.floor(globalTick / 7) % sprites.bossAttack.length];
     }
     ctx.drawImage(
       bossImg,
@@ -1531,7 +1733,11 @@
     ctx.font = "bold 13px 'Malgun Gothic', sans-serif";
     ctx.textAlign = "left";
     ctx.fillText(
-      bossState.phase === 2 ? "👑 대장인어 (💢 분노 2페이즈!)" : "👑 대장인어",
+      bossState.phase === 3
+        ? "👑 대장인어 (🔥 광폭화 3페이즈!!)"
+        : bossState.phase === 2
+        ? "👑 대장인어 (💢 분노 2페이즈!)"
+        : "👑 대장인어 (1페이즈)",
       bx,
       by + 11
     );
@@ -1540,7 +1746,7 @@
 
     ctx.fillStyle = "#4d232b";
     ctx.fillRect(bx, by + 17, bw, 11);
-    ctx.fillStyle = bossState.phase === 2 ? "#ff3b5c" : "#e85d75";
+    ctx.fillStyle = bossState.phase === 3 ? "#ff1f4b" : bossState.phase === 2 ? "#ff4d6a" : "#e85d75";
     ctx.fillRect(bx, by + 17, Math.round((bossState.hp / bossState.maxHp) * bw), 11);
     ctx.restore();
   }
@@ -1743,11 +1949,21 @@
       const ix = item.tx * TILE_SIZE;
       const iy = item.ty * TILE_SIZE;
       if (item.isChest) {
+        const dist = Math.hypot(player.x - ix, player.y - iy);
+        // 숨겨진 상자(hidden: true)는 가까이 다가가기 전엔 비밀 덤불 뒤에 꽁꽁 숨어있음!
+        if (item.hidden && !item.collected && dist > 102) {
+          return;
+        }
+        ctx.save();
+        if (item.hidden && !item.collected && dist > 72) {
+          ctx.globalAlpha = Math.max(0.25, 1 - (dist - 72) / 35);
+        }
         drawShadow(ix, iy - 2, 18, 6);
         const img = item.collected ? sprites.objects.chestOpen : sprites.objects.chestClosed;
         ctx.drawImage(img, Math.round(ix - 30), Math.round(iy - 30), 60, 60);
-        if (!item.collected && Math.hypot(player.x - ix, player.y - iy) < 88) {
-          drawTag(ix, iy - 46, "🔒 [Space] 암호 풀기!", "rgba(232, 93, 117, 0.96)");
+        ctx.restore();
+        if (!item.collected && dist < 84) {
+          drawTag(ix, iy - 46, "🔒 [Space] 숨겨진 상자 암호!", "rgba(232, 93, 117, 0.96)");
         }
       } else if (!item.collected) {
         drawShadow(ix, iy - 4, 15, 5);
@@ -1769,7 +1985,13 @@
         const o = entry.data;
         const ox = o.tx * TILE_SIZE;
         const oy = o.ty * TILE_SIZE;
+        ctx.save();
+        // 비밀 통과 덤불(fakeBush) 안에 토끼가 들어가면 살짝 반투명하게 열림!
+        if (o.passable && Math.hypot(player.x - ox, player.y - oy) < 62) {
+          ctx.globalAlpha = 0.42;
+        }
         ctx.drawImage(sprites.objects[o.type], Math.round(ox - o.w / 2), Math.round(oy - o.h / 2), o.w, o.h);
+        ctx.restore();
         if (o.signLines && Math.hypot(player.x - ox, player.y - oy) < 76) {
           drawTag(ox, oy - 44, "[Space] 읽기", "rgba(232, 93, 117, 0.95)");
         }

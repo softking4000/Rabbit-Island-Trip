@@ -802,15 +802,15 @@
   }
 
   /** 숨겨진 길을 가리는 풍성한 초록 덤불 (64x64) */
-  function createBushSprite() {
+  function createBushSprite(isSecret = false) {
     const pc = new PixelCanvas(64, 64);
-    pc.fillCircle(22, 38, 12, "#469e4d");
-    pc.fillCircle(42, 38, 12, "#469e4d");
-    pc.fillCircle(32, 30, 14, "#5cbf5c");
-    pc.shadeEllipse(28, 24, 9, 6, "#85de76", "#5cbf5c");
+    pc.fillCircle(22, 38, 12, isSecret ? "#3f9452" : "#469e4d");
+    pc.fillCircle(42, 38, 12, isSecret ? "#3f9452" : "#469e4d");
+    pc.fillCircle(32, 30, 14, isSecret ? "#52b365" : "#5cbf5c");
+    pc.shadeEllipse(28, 24, 9, 6, isSecret ? "#79d483" : "#85de76", isSecret ? "#52b365" : "#5cbf5c");
     pc.applyThickOutline(OUTLINE, 2.0);
-    // 작은 열매 포인트
-    pc.fillCircle(22, 35, 2, "#ff7890");
+    // 비밀 덤불은 아주 미묘하게 열매가 하늘빛/노란빛으로 살짝 달라 눈썰미로 발견 가능!
+    pc.fillCircle(22, 35, 2, isSecret ? "#9ef9ff" : "#ff7890");
     pc.fillCircle(41, 37, 2, "#ffe066");
     return pc.toCanvas();
   }
@@ -1092,7 +1092,8 @@
       },
       objects: {
         tree: createTreeSprite(),
-        bush: createBushSprite(),
+        bush: createBushSprite(false),
+        fakeBush: createBushSprite(true),
         hut: createHutSprite(),
         rock: createRockSprite(),
         sign: createSignSprite(),
@@ -1158,76 +1159,47 @@
     return c;
   }
 
-  /** 토끼 스프라이트 위에 깔끔하게 입히는 단순 검은색 잠수복 + 돌창 오버레이 */
-  function drawRabbitOverlay(ctx, size, hasSuit, hasSpear, dir) {
-    if (hasSuit) {
-      // 귀여운 얼굴과 귀는 그대로 두고, 몸통 하단에 단순한 검은 기본 잠수복 착용!
-      ctx.save();
-      ctx.fillStyle = "#3a2016";
-      ctx.beginPath();
-      ctx.ellipse(size * 0.5, size * 0.78, size * 0.25, size * 0.16, 0, 0, Math.PI * 2);
-      ctx.fill();
+  /** 토끼 스프라이트 위에 깔끔하게 합성하는 돌창 오버레이 (잠수복은 전용 픽셀 맞춤 시트 사용!) */
+  function drawRabbitSpearOverlay(ctx, size, hasSpear, dir) {
+    if (!hasSpear) return;
+    const sx = dir === "left" ? size * 0.16 : size * 0.84;
+    ctx.save();
+    ctx.strokeStyle = "#3a2016";
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sx, size * 0.25);
+    ctx.lineTo(sx, size * 0.9);
+    ctx.stroke();
 
-      ctx.fillStyle = "#222630";
-      ctx.beginPath();
-      ctx.ellipse(size * 0.5, size * 0.78, size * 0.22, size * 0.135, 0, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.strokeStyle = "#965e2d";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(sx, size * 0.25);
+    ctx.lineTo(sx, size * 0.9);
+    ctx.stroke();
 
-      ctx.fillStyle = "#3b4354";
-      ctx.beginPath();
-      ctx.ellipse(size * 0.44, size * 0.75, size * 0.08, size * 0.05, 0, 0, Math.PI * 2);
-      ctx.fill();
+    // 뾰족한 돌촉
+    ctx.fillStyle = "#3a2016";
+    ctx.beginPath();
+    ctx.moveTo(sx, size * 0.08);
+    ctx.lineTo(sx - 9, size * 0.28);
+    ctx.lineTo(sx + 9, size * 0.28);
+    ctx.closePath();
+    ctx.fill();
 
-      ctx.strokeStyle = "#6c7891";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(size * 0.5, size * 0.66);
-      ctx.lineTo(size * 0.5, size * 0.89);
-      ctx.stroke();
+    ctx.fillStyle = "#aebbc7";
+    ctx.beginPath();
+    ctx.moveTo(sx, size * 0.12);
+    ctx.lineTo(sx - 6, size * 0.26);
+    ctx.lineTo(sx + 6, size * 0.26);
+    ctx.closePath();
+    ctx.fill();
 
-      ctx.fillStyle = "#b0bdd6";
-      ctx.fillRect(size * 0.5 - 2, size * 0.68, 4, 4);
-      ctx.restore();
-    }
-
-    if (hasSpear) {
-      const sx = dir === "left" ? size * 0.16 : size * 0.84;
-      ctx.save();
-      ctx.strokeStyle = "#3a2016";
-      ctx.lineWidth = 8;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(sx, size * 0.25);
-      ctx.lineTo(sx, size * 0.9);
-      ctx.stroke();
-
-      ctx.strokeStyle = "#965e2d";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(sx, size * 0.25);
-      ctx.lineTo(sx, size * 0.9);
-      ctx.stroke();
-
-      ctx.fillStyle = "#3a2016";
-      ctx.beginPath();
-      ctx.moveTo(sx, size * 0.08);
-      ctx.lineTo(sx - 9, size * 0.28);
-      ctx.lineTo(sx + 9, size * 0.28);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#aebbc7";
-      ctx.beginPath();
-      ctx.moveTo(sx, size * 0.12);
-      ctx.lineTo(sx - 6, size * 0.26);
-      ctx.lineTo(sx + 6, size * 0.26);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#e8c88c";
-      ctx.fillRect(sx - 5, size * 0.25, 10, 6);
-      ctx.restore();
-    }
+    // 묶음 끈
+    ctx.fillStyle = "#e8c88c";
+    ctx.fillRect(sx - 5, size * 0.25, 10, 6);
+    ctx.restore();
   }
 
   /** 원주민 숨쉬기 프레임 생성 */
@@ -1259,11 +1231,12 @@
   }
 
   /**
-   * 4장의 투명 PNG 스프라이트 시트를 로드해 sprites 객체를 자동 업그레이드!
+   * 5장의 투명 PNG 스프라이트 시트(픽셀 맞춤 잠수복 포함)를 로드해 sprites 객체를 자동 업그레이드!
    */
   function loadExternalSpriteSheets(sprites, onComplete) {
     const files = {
       rabbit: "assets/sprites/rabbit_sheet.png",
+      rabbitSuit: "assets/sprites/rabbit_suit_sheet.png",
       native: "assets/sprites/native_sheet.png",
       mermaid: "assets/sprites/mermaid_sheet.png",
       boss: "assets/sprites/boss_sheet.png",
@@ -1275,26 +1248,28 @@
 
     const finalize = () => {
       if (loaded.rabbit) {
-        const img = loaded.rabbit;
+        const baseImg = loaded.rabbit;
+        const suitImg = loaded.rabbitSuit || loaded.rabbit;
         const dirs = ["down", "up", "left", "right"];
         [false, true].forEach((hasSuit) => {
+          const srcImg = hasSuit ? suitImg : baseImg;
           [false, true].forEach((hasSpear) => {
             const key = `${hasSuit ? "suit" : "base"}_${hasSpear ? "spear" : "hand"}`;
             sprites.rabbit[key] = {};
             dirs.forEach((dir) => {
               const flip = dir === "left";
-              const overlay = (ctx, s) => drawRabbitOverlay(ctx, s, hasSuit, hasSpear, dir);
+              const overlay = (ctx, s) => drawRabbitSpearOverlay(ctx, s, hasSpear, dir);
               sprites.rabbit[key][dir] = [0, 1, 2, 3].map((col) =>
-                sliceCell(img, col, 0, 128, flip, overlay)
+                sliceCell(srcImg, col, 0, 128, flip, overlay)
               );
             });
           });
         });
         sprites.rabbitExtra = {
-          jump: sliceCell(img, 0, 1),
-          run: sliceCell(img, 1, 1),
-          faint: sliceCell(img, 2, 1),
-          prone: sliceCell(img, 3, 1),
+          jump: sliceCell(baseImg, 0, 1),
+          run: sliceCell(baseImg, 1, 1),
+          faint: sliceCell(baseImg, 2, 1),
+          prone: sliceCell(baseImg, 3, 1),
         };
       }
 

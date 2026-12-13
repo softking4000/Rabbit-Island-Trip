@@ -245,7 +245,24 @@ body {
   font-size: 18px;
   font-weight: 900;
   color: var(--outline-brown);
+  margin-bottom: 6px;
+}
+
+.quiz-attempts {
+  display: inline-block;
+  background: #ffe0e6;
+  color: #a81b32;
+  border: 2px solid var(--outline-brown);
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 800;
   margin-bottom: 10px;
+}
+
+.quiz-attempts.danger {
+  background: #ff4d6a;
+  color: #fff;
 }
 
 .quiz-question {
