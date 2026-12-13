@@ -1,0 +1,2144 @@
+/**
+ * ============================================================================
+ * js/game.js - 완결판 메인 게임 엔진
+ *   타이틀 · 인트로 · 챕터1 평화의 섬(암산 보물찾기) · 챕터2 심해 인어기지
+ *   · 챕터3 대장인어 보스전 · 승리 후 운명의 선택(처리 / 평화협정) & 멀티 엔딩 2종
+ *   · 레트로 Web Audio BGM & SFX
+ * ============================================================================
+ */
+
+(function () {
+  // --------------------------------------------------------------------------
+  // 1. 캔버스 & DOM 요소 참조
+  // --------------------------------------------------------------------------
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+
+  const portraitCanvas = document.getElementById("portraitCanvas");
+  const portraitCtx = portraitCanvas.getContext("2d");
+  portraitCtx.imageSmoothingEnabled = false;
+
+  const choicePortraitCanvas = document.getElementById("choicePortraitCanvas");
+  const choicePortraitCtx = choicePortraitCanvas.getContext("2d");
+  choicePortraitCtx.imageSmoothingEnabled = false;
+
+  const titleOverlay = document.getElementById("titleOverlay");
+  const cutsceneOverlay = document.getElementById("cutsceneOverlay");
+  const cutsceneBadge = document.getElementById("cutsceneBadge");
+  const cutsceneText = document.getElementById("cutsceneText");
+  const dialogueBox = document.getElementById("dialogueBox");
+  const dialogueName = document.getElementById("dialogueName");
+  const dialogueText = document.getElementById("dialogueText");
+
+  const quizModal = document.getElementById("quizModal");
+  const quizGradeTag = document.getElementById("quizGradeTag");
+  const quizTitle = document.getElementById("quizTitle");
+  const quizQuestion = document.getElementById("quizQuestion");
+  const quizChoices = document.getElementById("quizChoices");
+  const quizInput = document.getElementById("quizInput");
+  const quizFeedback = document.getElementById("quizFeedback");
+
+  const bossChoiceModal = document.getElementById("bossChoiceModal");
+  const peaceOptionDesc = document.getElementById("peaceOptionDesc");
+
+  const endingOverlay = document.getElementById("endingOverlay");
+  const endingBadge = document.getElementById("endingBadge");
+  const endingTitle = document.getElementById("endingTitle");
+  const endingText = document.getElementById("endingText");
+  const endingTip = document.getElementById("endingTip");
+  const btnEndingNext = document.getElementById("btnEndingNext");
+  const btnEndingReplayBoss = document.getElementById("btnEndingReplayBoss");
+  const btnEndingRestart = document.getElementById("btnEndingRestart");
+
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const gameOverDesc = document.getElementById("gameOverDesc");
+
+  const hudHp = document.getElementById("hud-hp");
+  const hudSpear = document.getElementById("hud-spear");
+  const hudSuit = document.getElementById("hud-suit");
+  const hudLetter = document.getElementById("hud-letter");
+  const btnMute = document.getElementById("btnMute");
+  const questText = document.getElementById("questText");
+  const zoneBadge = document.getElementById("zoneBadge");
+  const spriteGallery = document.getElementById("spriteGallery");
+
+  const Audio = window.RetroAudio;
+  const sprites = window.PixelSprites.buildAllSprites();
+  const Maps = window.GameMaps;
+  const TILE_SIZE = Maps.TILE_SIZE;
+  const { INTRO_SCENES, ENDINGS, getCurrentQuestText, getZoneName } = window.GameStory;
+
+  // --------------------------------------------------------------------------
+  // 2. 게임 전역 상태
+  // --------------------------------------------------------------------------
+  // mode: "title" | "intro" | "island" | "diving" | "base" | "boss" | "ending" | "gameover"
+  let mode = "title";
+  let lastPlayMode = "island";
+  let introIndex = 0;
+  let globalTick = 0;
+  let diveTimer = 0;
+  let showMinimap = true;
+
+  const player = {
+    x: Maps.PLAYER_SPAWN.x,
+    y: Maps.PLAYER_SPAWN.y,
+    hp: 5,
+    maxHp: 5,
+    speed: 3.5,
+    dir: "down",
+    hasSpear: false,
+    hasSuit: false,
+    hasLetter: false,
+    walkTimer: 0,
+    isMoving: false,
+    attackTimer: 0,
+    attackHitSet: new Set(),
+    invulnTimer: 0,
+    knockX: 0,
+    knockY: 0,
+  };
+
+  // 챕터 1 상태
+  let islandItems = Maps.createIslandItems();
+  let islandEnemies = Maps.createIslandEnemies();
+
+  // 챕터 2 (심해 & 인어기지) 상태
+  let baseState = {
+    urchins: Maps.createBaseUrchins(),
+    clams: Maps.createBaseClams(),
+    switches: Maps.createBaseSwitches(),
+    enemies: Maps.createBaseEnemies(),
+    items: Maps.createBaseItems(),
+    bullets: [],
+    bubbles: [],
+    gateOpen: false,
+  };
+
+  // 챕터 3 (대장인어 보스전 아레나) 상태
+  const ARENA_MARGIN = 68;
+  let bossState = {
+    x: 400,
+    y: 155,
+    hp: 15,
+    maxHp: 15,
+    phase: 1,
+    action: "idle", // "idle" | "dash_prep" | "dash" | "ring"
+    actionTimer: 60,
+    dashVx: 0,
+    dashVy: 0,
+    targetX: 400,
+    targetY: 360,
+    hurtTimer: 0,
+    defeated: false,
+    defeatTimer: 0,
+    choiceOpened: false,
+    bullets: [],
+    minions: [],
+    onigiri: null,
+    onigiriSpawnTimer: 360,
+  };
+
+  // 엔딩 상태
+  let endingState = {
+    type: "peace", // "defeat" | "peace"
+    lineIndex: 0,
+  };
+
+  let particles = [];
+  const camera = { x: 0, y: 0 };
+
+  const dialogue = {
+    active: false,
+    name: "",
+    lines: [],
+    index: 0,
+    onClose: null,
+  };
+
+  const quizState = {
+    active: false,
+    current: null,
+    title: "",
+    topic: "spear",
+    onSolved: null,
+  };
+
+  const keys = {};
+
+  function initDeepBubbles() {
+    baseState.bubbles = [];
+    for (let i = 0; i < 24; i++) {
+      baseState.bubbles.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: 2 + Math.random() * 4,
+        spd: 0.4 + Math.random() * 0.9,
+      });
+    }
+  }
+  initDeepBubbles();
+
+  // --------------------------------------------------------------------------
+  // 3. UI & 상태 전환
+  // --------------------------------------------------------------------------
+  function updateHud() {
+    hudHp.querySelector("span").textContent = `${player.hp} / ${player.maxHp}`;
+    hudHp.classList.toggle("equipped", player.hp >= 4);
+
+    hudSpear.querySelector("span").textContent = player.hasSpear ? "장착 완료" : "미획득";
+    hudSpear.classList.toggle("equipped", player.hasSpear);
+
+    hudSuit.querySelector("span").textContent = player.hasSuit ? "착용 완료" : "미획득";
+    hudSuit.classList.toggle("equipped", player.hasSuit);
+
+    hudLetter.querySelector("span").textContent = player.hasLetter ? "보유 중" : "미획득";
+    hudLetter.classList.toggle("equipped", player.hasLetter);
+
+    questText.textContent = getCurrentQuestText(mode, player, baseState, bossState);
+    zoneBadge.textContent = getZoneName(mode, player.x, player.y, TILE_SIZE);
+  }
+
+  function hideAllOverlays() {
+    titleOverlay.classList.add("hidden");
+    cutsceneOverlay.classList.add("hidden");
+    dialogueBox.classList.add("hidden");
+    quizModal.classList.add("hidden");
+    bossChoiceModal.classList.add("hidden");
+    endingOverlay.classList.add("hidden");
+    gameOverOverlay.classList.add("hidden");
+  }
+
+  function resetAllState() {
+    player.x = Maps.PLAYER_SPAWN.x;
+    player.y = Maps.PLAYER_SPAWN.y;
+    player.hp = player.maxHp;
+    player.dir = "down";
+    player.hasSpear = false;
+    player.hasSuit = false;
+    player.hasLetter = false;
+    player.attackTimer = 0;
+    player.invulnTimer = 0;
+    player.knockX = 0;
+    player.knockY = 0;
+
+    islandItems = Maps.createIslandItems();
+    islandEnemies = Maps.createIslandEnemies();
+    resetBaseState();
+    resetBossState();
+    particles = [];
+    dialogue.active = false;
+    quizState.active = false;
+    updateHud();
+  }
+
+  function resetBaseState() {
+    baseState.urchins = Maps.createBaseUrchins();
+    baseState.clams = Maps.createBaseClams();
+    baseState.switches = Maps.createBaseSwitches();
+    baseState.enemies = Maps.createBaseEnemies();
+    baseState.items = Maps.createBaseItems();
+    baseState.bullets = [];
+    baseState.gateOpen = false;
+    initDeepBubbles();
+  }
+
+  function resetBossState() {
+    bossState = {
+      x: 400,
+      y: 155,
+      hp: 15,
+      maxHp: 15,
+      phase: 1,
+      action: "idle",
+      actionTimer: 65,
+      dashVx: 0,
+      dashVy: 0,
+      targetX: 400,
+      targetY: 360,
+      hurtTimer: 0,
+      defeated: false,
+      defeatTimer: 0,
+      choiceOpened: false,
+      bullets: [],
+      minions: [],
+      onigiri: null,
+      onigiriSpawnTimer: 340,
+    };
+  }
+
+  function startIntro() {
+    Audio.unlock();
+    Audio.playBgm("island");
+    hideAllOverlays();
+    mode = "intro";
+    introIndex = 0;
+    showIntroScene(0);
+    cutsceneOverlay.classList.remove("hidden");
+    updateHud();
+  }
+
+  function showIntroScene(idx) {
+    const scene = INTRO_SCENES[idx];
+    cutsceneBadge.textContent = scene.badge;
+    cutsceneText.textContent = scene.text;
+    Audio.playSfx("talk");
+  }
+
+  function advanceIntro() {
+    introIndex += 1;
+    if (introIndex >= INTRO_SCENES.length) enterIsland(true);
+    else showIntroScene(introIndex);
+  }
+
+  function enterIsland(showWelcome = true) {
+    Audio.unlock();
+    Audio.playBgm("island");
+    hideAllOverlays();
+    mode = "island";
+    lastPlayMode = "island";
+    updateHud();
+    if (showWelcome) {
+      openDialogue(
+        "토끼의 다짐",
+        [
+          "좋아! 먼저 마을 원주민들과 대화하고, 숲과 해변에 숨겨진 보물상자를 찾아보자!",
+          "상자에 걸린 암산 암호를 풀면 [돌창]과 [검은 잠수복]을 얻을 수 있을 거야!",
+        ],
+        sprites.rabbit.base_hand.down[0]
+      );
+    }
+  }
+
+  function enterUnderwaterBase(showIntroMsg = true) {
+    Audio.unlock();
+    Audio.playBgm("base");
+    hideAllOverlays();
+    mode = "base";
+    lastPlayMode = "base";
+    player.hasSpear = true;
+    player.hasSuit = true;
+    player.x = Maps.BASE_SPAWN.x;
+    player.y = Maps.BASE_SPAWN.y;
+    player.dir = "right";
+    player.invulnTimer = 30;
+    camera.x = 0;
+    camera.y = Maps.BASE_GRID.length * TILE_SIZE - canvas.height;
+    updateHud();
+
+    if (showIntroMsg) {
+      openDialogue(
+        "심해 인어기지 입구",
+        [
+          "🌊 뽀글뽀글… 드디어 깊은 바닷속 [숨겨진 인어기지] 근처에 도착했다!",
+          "성게 가시, 조개 물방울 대포, 해류 함정을 피해 좌·우 스위치 2개를 밟고 고대 수문을 열자!",
+        ],
+        sprites.rabbit.suit_spear.down[0]
+      );
+    }
+  }
+
+  /** 챕터 3: 대장인어의 알현실 보스전 진입! */
+  function enterBossArena(showIntroDialogue = true) {
+    Audio.unlock();
+    Audio.playBgm("boss");
+    hideAllOverlays();
+    mode = "boss";
+    lastPlayMode = "boss";
+    resetBossState();
+
+    player.hasSpear = true;
+    player.hasSuit = true;
+    player.hp = player.maxHp;
+    player.x = 400;
+    player.y = 395;
+    player.dir = "up";
+    player.invulnTimer = 30;
+    player.knockX = 0;
+    player.knockY = 0;
+    camera.x = 0;
+    camera.y = 0;
+    particles = [];
+    updateHud();
+
+    if (showIntroDialogue) {
+      openDialogue(
+        "대장인어",
+        [
+          "후후~ 인어기지의 함정을 전부 뚫고 여기까지 내려오다니 꽤 대단한 토끼다냥! (ω)",
+          "하지만 누군가 우리 소중한 인어고기를 먹어버린 대가는 치러야 한다냥!",
+          "내 자랑스러운 숟가락과 바다의 노래를 이겨낸다면… 네 이야기도 들어주겠다냥! 각오하라냥!!",
+        ],
+        sprites.bossPortrait.angry
+      );
+    }
+  }
+
+  /** 결투 승리 후 '운명의 선택' 모달 표시 */
+  function openBossChoiceModal() {
+    bossState.choiceOpened = true;
+    choicePortraitCtx.clearRect(0, 0, 96, 96);
+    choicePortraitCtx.drawImage(sprites.bossPortrait.defeated || sprites.bossPortrait.smug, 0, 0, 96, 96);
+    peaceOptionDesc.textContent = player.hasLetter
+      ? "📜 [평화의 꽃잎 편지] 보유 중! 편지를 건네 오해를 풀고 즉시 평화협정을 맺는다! (TRUE ENDING B)"
+      : "마지막 평화협정 암산 암호를 풀어 진심을 전하고 섬과 바다의 화해를 이룬다! (TRUE ENDING B)";
+    bossChoiceModal.classList.remove("hidden");
+  }
+
+  /** 멀티 엔딩 컷신 시작 (defeat / peace) */
+  function startEnding(type) {
+    Audio.playBgm("ending");
+    Audio.playSfx("victory");
+    hideAllOverlays();
+    mode = "ending";
+    endingState.type = type;
+    endingState.lineIndex = 0;
+    renderEndingCard();
+    endingOverlay.classList.remove("hidden");
+    updateHud();
+  }
+
+  function renderEndingCard() {
+    const data = ENDINGS[endingState.type];
+    endingBadge.textContent = data.badge;
+    endingTitle.textContent = data.title;
+    endingText.textContent = data.lines[endingState.lineIndex];
+
+    const isLast = endingState.lineIndex >= data.lines.length - 1;
+    endingTip.textContent = isLast ? data.tip : "";
+    btnEndingNext.classList.toggle("hidden", isLast);
+    btnEndingReplayBoss.classList.toggle("hidden", !isLast);
+    btnEndingRestart.classList.toggle("hidden", !isLast);
+  }
+
+  function openDialogue(name, lines, portraitSource, onClose = null) {
+    dialogue.active = true;
+    dialogue.name = name;
+    dialogue.lines = Array.isArray(lines) ? lines : [lines];
+    dialogue.index = 0;
+    dialogue.onClose = onClose;
+
+    dialogueName.textContent = name;
+    dialogueText.textContent = dialogue.lines[0];
+    renderPortrait(portraitSource);
+    dialogueBox.classList.remove("hidden");
+    Audio.playSfx("talk");
+  }
+
+  function advanceDialogue() {
+    dialogue.index += 1;
+    if (dialogue.index >= dialogue.lines.length) {
+      dialogue.active = false;
+      dialogueBox.classList.add("hidden");
+      const cb = dialogue.onClose;
+      dialogue.onClose = null;
+      if (cb) cb();
+    } else {
+      dialogueText.textContent = dialogue.lines[dialogue.index];
+      Audio.playSfx("talk");
+    }
+  }
+
+  function renderPortrait(sourceCanvas) {
+    portraitCtx.clearRect(0, 0, portraitCanvas.width, portraitCanvas.height);
+    if (!sourceCanvas) return;
+    portraitCtx.imageSmoothingEnabled = false;
+    portraitCtx.drawImage(sourceCanvas, 0, 0, portraitCanvas.width, portraitCanvas.height);
+  }
+
+  // --------------------------------------------------------------------------
+  // 4. 초등 3~6학년 암산 암호 퀴즈 모달
+  // --------------------------------------------------------------------------
+  function openMathQuiz(title, topic, onSolved) {
+    quizState.active = true;
+    quizState.title = title;
+    quizState.topic = topic;
+    quizState.onSolved = onSolved;
+    loadNewQuizProblem();
+    quizModal.classList.remove("hidden");
+    setTimeout(() => quizInput.focus(), 50);
+  }
+
+  function loadNewQuizProblem() {
+    const q = window.MathQuiz.generateQuiz(quizState.topic);
+    quizState.current = q;
+    quizGradeTag.textContent = q.gradeTag;
+    quizTitle.textContent = `🔒 ${quizState.title}`;
+    quizQuestion.textContent = q.question;
+    quizInput.value = "";
+    quizFeedback.textContent = "암산으로 정답을 골라 보거나 숫자를 입력해 주세요!";
+    quizFeedback.className = "quiz-feedback hint";
+
+    quizChoices.innerHTML = "";
+    q.choices.forEach((choiceVal) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quiz-choice-btn";
+      btn.textContent = String(choiceVal);
+      btn.addEventListener("click", () => checkQuizAnswer(choiceVal));
+      quizChoices.appendChild(btn);
+    });
+  }
+
+  function checkQuizAnswer(val) {
+    if (!quizState.active || !quizState.current) return;
+    const num = Number(val);
+    if (Number.isNaN(num)) {
+      quizFeedback.textContent = "숫자를 입력해 주세요!";
+      quizFeedback.className = "quiz-feedback";
+      return;
+    }
+    if (num === quizState.current.answer) {
+      Audio.playSfx("correct");
+      const cb = quizState.onSolved;
+      closeMathQuiz();
+      if (cb) cb();
+    } else {
+      Audio.playSfx("wrong");
+      quizFeedback.textContent = `아쉬워요! (${num}은(는) 아니에요) 💡 힌트를 보거나 다시 암산해 보세요!`;
+      quizFeedback.className = "quiz-feedback";
+      quizInput.select();
+    }
+  }
+
+  function closeMathQuiz() {
+    quizState.active = false;
+    quizState.onSolved = null;
+    quizModal.classList.add("hidden");
+  }
+
+  function spawnParticles(x, y, color, count = 10, speed = 2.8) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+      const spd = speed * (0.5 + Math.random() * 0.8);
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 0.4,
+        life: 20 + Math.floor(Math.random() * 14),
+        maxLife: 34,
+        size: 4 + Math.floor(Math.random() * 4),
+        color,
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. 충돌 판정 & 토끼 피해 처리
+  // --------------------------------------------------------------------------
+  function getCurrentGrid() {
+    return mode === "base" ? Maps.BASE_GRID : Maps.ISLAND_GRID;
+  }
+
+  function getCurrentObjects() {
+    return mode === "base" ? Maps.BASE_OBJECTS : Maps.ISLAND_OBJECTS;
+  }
+
+  function isTileBlocked(px, py) {
+    if (mode === "boss") {
+      return (
+        px < ARENA_MARGIN ||
+        px > canvas.width - ARENA_MARGIN ||
+        py < ARENA_MARGIN + 10 ||
+        py > canvas.height - ARENA_MARGIN + 10
+      );
+    }
+    const grid = getCurrentGrid();
+    const col = Math.floor(px / TILE_SIZE);
+    const row = Math.floor(py / TILE_SIZE);
+    if (row < 0 || row >= grid.length || col < 0 || col >= grid[0].length) return true;
+    const ch = grid[row][col];
+    if (mode === "base") {
+      if (ch === "#") return true;
+      if (ch === "G" && !baseState.gateOpen) return true;
+      return false;
+    }
+    return ch === "W";
+  }
+
+  function canWalkTo(nx, ny) {
+    const r = 14;
+    const footY = ny + 14;
+    if (
+      isTileBlocked(nx - r, footY - 8) ||
+      isTileBlocked(nx + r, footY - 8) ||
+      isTileBlocked(nx - r, footY + 8) ||
+      isTileBlocked(nx + r, footY + 8)
+    ) {
+      return false;
+    }
+
+    if (mode !== "boss") {
+      for (const obj of getCurrentObjects()) {
+        const ox = obj.tx * TILE_SIZE;
+        const oy = obj.ty * TILE_SIZE + 8;
+        if (Math.hypot(nx - ox, footY - oy) < obj.radius + 13) return false;
+      }
+    }
+    return true;
+  }
+
+  function damagePlayer(fromX, fromY, dmg = 1) {
+    if (player.invulnTimer > 0 || mode === "gameover" || mode === "ending") return;
+    Audio.playSfx("hurt");
+    player.hp = Math.max(0, player.hp - dmg);
+    player.invulnTimer = 55;
+    const dx = player.x - fromX;
+    const dy = player.y - fromY;
+    const d = Math.hypot(dx, dy) || 1;
+    player.knockX = (dx / d) * 6.8;
+    player.knockY = (dy / d) * 6.8;
+    spawnParticles(player.x, player.y, "#ff7890", 14, 3.5);
+    updateHud();
+
+    if (player.hp <= 0) {
+      lastPlayMode = mode;
+      mode = "gameover";
+      gameOverDesc.textContent =
+        lastPlayMode === "boss"
+          ? "대장인어의 숟가락 돌진을 피한 직후가 반격 찬스예요! 다시 도전해 보세요!"
+          : lastPlayMode === "base"
+          ? "잠시 기절했지만 심해 인어기지 입구에서 다시 도전할 수 있어요!"
+          : "원주민들이 토끼를 마을 광장으로 옮겨 정성껏 치료해 주었어요!";
+      gameOverOverlay.classList.remove("hidden");
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 6. 상호작용 & 돌창 전투
+  // --------------------------------------------------------------------------
+  function handlePlayAction() {
+    if (quizState.active || bossState.choiceOpened) return;
+    if (dialogue.active) {
+      advanceDialogue();
+      return;
+    }
+
+    if (mode === "island") {
+      for (const item of islandItems) {
+        if (item.collected || !item.isChest) continue;
+        const ix = item.tx * TILE_SIZE;
+        const iy = item.ty * TILE_SIZE;
+        if (Math.hypot(player.x - ix, player.y - iy) < 68) {
+          openMathQuiz(item.name, item.quizTopic, () => {
+            item.collected = true;
+            Audio.playSfx("fanfare");
+            spawnParticles(ix, iy, "#ffe066", 24, 4.0);
+            if (item.kind === "spear") player.hasSpear = true;
+            else if (item.kind === "suit") player.hasSuit = true;
+            else if (item.kind === "letter") player.hasLetter = true;
+            updateHud();
+            openDialogue(item.name, item.pickupLines, sprites.items[item.kind]);
+          });
+          return;
+        }
+      }
+
+      for (const npc of Maps.ISLAND_NPCS) {
+        const nx = npc.tx * TILE_SIZE;
+        const ny = npc.ty * TILE_SIZE;
+        if (Math.hypot(player.x - nx, player.y - ny) < 76) {
+          const portrait = npc.variant === 1 ? sprites.nativeTwoLeaf[0] : sprites.native[0];
+          openDialogue(npc.name, npc.getLines(player), portrait);
+          return;
+        }
+      }
+
+      for (const obj of Maps.ISLAND_OBJECTS) {
+        if (!obj.signLines) continue;
+        const ox = obj.tx * TILE_SIZE;
+        const oy = obj.ty * TILE_SIZE;
+        if (Math.hypot(player.x - ox, player.y - oy) < 76) {
+          openDialogue(obj.signTitle, obj.signLines, sprites.objects.sign);
+          return;
+        }
+      }
+
+      const diveX = Maps.DIVE_POINT.tx * TILE_SIZE;
+      const diveY = Maps.DIVE_POINT.ty * TILE_SIZE;
+      if (Math.hypot(player.x - diveX, player.y - diveY) < Maps.DIVE_POINT.radius + 36) {
+        if (player.hasSpear && player.hasSuit) {
+          openDialogue(
+            "심해 인어기지 입구",
+            [
+              "🤿 [검은 잠수복]과 🔱 [돌창] 모두 준비 완료!",
+              "깊은 바닷속 숨겨진 인어기지를 향해… 풍덩! 잠수한다!!",
+            ],
+            sprites.rabbit.suit_spear.down[0],
+            () => {
+              Audio.playSfx("splash");
+              mode = "diving";
+              diveTimer = 0;
+              spawnParticles(player.x, player.y + 10, "#b4ebff", 24, 4.2);
+              updateHud();
+            }
+          );
+        } else {
+          const missing = [];
+          if (!player.hasSpear) missing.push("🔱 돌창 상자 (동쪽 밀림 깊은 꽃밭)");
+          if (!player.hasSuit) missing.push("🤿 잠수복 상자 (남서쪽 암초 해안)");
+          openDialogue(
+            "아직 잠수할 수 없어!",
+            [
+              "바닷속 인어기지는 함정이 많아서 맨몸으로는 내려갈 수 없어!",
+              `먼저 숨겨진 [ ${missing.join(", ")} ]을(를) 찾아 암산 암호를 풀어 오자!`,
+            ],
+            sprites.rabbit.base_hand.down[0]
+          );
+        }
+        return;
+      }
+    } else if (mode === "base") {
+      for (const obj of Maps.BASE_OBJECTS) {
+        if (!obj.signLines) continue;
+        const ox = obj.tx * TILE_SIZE;
+        const oy = obj.ty * TILE_SIZE;
+        if (Math.hypot(player.x - ox, player.y - oy) < 76) {
+          openDialogue(obj.signTitle, obj.signLines, sprites.objects.sign);
+          return;
+        }
+      }
+
+      if (!baseState.gateOpen) {
+        const gx = Maps.BASE_GATE_POS.tx * TILE_SIZE;
+        const gy = Maps.BASE_GATE_POS.ty * TILE_SIZE + 28;
+        if (Math.hypot(player.x - gx, player.y - gy) < 92) {
+          const pressed = baseState.switches.filter((s) => s.pressed).length;
+          if (pressed < 2) {
+            openDialogue(
+              "굳게 닫힌 고대 수문",
+              [
+                `아직 수문 동력이 부족해! 좌·우 통로 끝에 있는 바닥 스위치 2개를 먼저 밟고 오자! (현재 ${pressed} / 2)`,
+              ],
+              sprites.objects.switchOff
+            );
+          } else {
+            openMathQuiz("인어기지 고대 수문 최종 암호", "gate", () => {
+              baseState.gateOpen = true;
+              Audio.playSfx("fanfare");
+              spawnParticles(gx, gy - 20, "#9ef9ff", 28, 4.5);
+              updateHud();
+              openDialogue(
+                "쿠구궁—! 고대 수문 개방!",
+                [
+                  "🔓 최종 암산 암호 해제 성공! 인어기지 고대 수문이 활짝 열렸다!",
+                  "이제 붉게 빛나는 [대장인어 알현실 포털]로 들어가 대장인어를 만나자!",
+                ],
+                sprites.bossPortrait.smug
+              );
+            });
+          }
+          return;
+        }
+      }
+    }
+
+    // 돌창 전방 찌르기 공격
+    if (player.hasSpear && player.attackTimer === 0) {
+      player.attackTimer = 14;
+      player.attackHitSet.clear();
+      Audio.playSfx("spear");
+    }
+  }
+
+  function checkAutoPickups() {
+    if (mode === "boss") {
+      if (bossState.onigiri && player.hp < player.maxHp) {
+        const o = bossState.onigiri;
+        if (Math.hypot(player.x - o.x, player.y - o.y) < 38) {
+          player.hp = Math.min(player.maxHp, player.hp + 2);
+          Audio.playSfx("fanfare");
+          spawnParticles(o.x, o.y, "#ffe066", 16, 3.2);
+          bossState.onigiri = null;
+          updateHud();
+        }
+      }
+      return;
+    }
+
+    const list = mode === "base" ? baseState.items : islandItems;
+    for (const item of list) {
+      if (item.collected || item.isChest) continue;
+      const ix = item.tx * TILE_SIZE;
+      const iy = item.ty * TILE_SIZE;
+      if (Math.hypot(player.x - ix, player.y - iy) < 42) {
+        if (item.kind === "onigiri" && player.hp >= player.maxHp) continue;
+        item.collected = true;
+        Audio.playSfx("fanfare");
+        spawnParticles(ix, iy, "#ffe066", 16, 3.2);
+        if (item.kind === "onigiri") player.hp = Math.min(player.maxHp, player.hp + 2);
+        updateHud();
+        openDialogue(item.name, item.pickupLines, sprites.items[item.kind]);
+        return;
+      }
+    }
+  }
+
+  function checkSpearHit() {
+    if (player.attackTimer <= 4 || player.attackTimer >= 13) return;
+    let hx = player.x;
+    let hy = player.y;
+    const reach = 48;
+    if (player.dir === "right") hx += reach;
+    else if (player.dir === "left") hx -= reach;
+    else if (player.dir === "up") hy -= reach;
+    else hy += reach;
+
+    // 보스전: 대장인어 & 소환 미니 인어 타격
+    if (mode === "boss") {
+      if (!bossState.defeated && !player.attackHitSet.has("boss")) {
+        if (Math.hypot(hx - bossState.x, hy - bossState.y) < 58) {
+          player.attackHitSet.add("boss");
+          bossState.hp = Math.max(0, bossState.hp - 1);
+          bossState.hurtTimer = 14;
+          Audio.playSfx("hit");
+          spawnParticles(bossState.x, bossState.y, "#fff8eb", 16, 4.0);
+
+          if (bossState.hp <= 8 && bossState.phase === 1) {
+            bossState.phase = 2;
+            spawnParticles(bossState.x, bossState.y, "#ff5c70", 26, 4.8);
+          }
+
+          if (bossState.hp <= 0) {
+            bossState.defeated = true;
+            bossState.bullets = [];
+            bossState.minions = [];
+            Audio.playSfx("victory");
+            spawnParticles(bossState.x, bossState.y, "#ffe066", 34, 5.0);
+            updateHud();
+            openDialogue(
+              "대장인어",
+              [
+                "으으… 졌다냥…! 내 숟가락이 작은 토끼의 돌창에 밀리다니…",
+                "이제… 어쩔 셈이냥? 나를 이대로 처리할 셈이냥… 아니면 할 말이 있냥?",
+              ],
+              sprites.bossPortrait.smug,
+              () => openBossChoiceModal()
+            );
+          }
+        }
+      }
+
+      bossState.minions.forEach((m) => {
+        if (m.defeated || player.attackHitSet.has(m.id)) return;
+        if (Math.hypot(hx - m.x, hy - m.y) < 46) {
+          player.attackHitSet.add(m.id);
+          m.hp -= 1;
+          m.hurtTimer = 14;
+          Audio.playSfx("hit");
+          spawnParticles(m.x, m.y, "#fff8eb", 12, 3.4);
+          if (m.hp <= 0) {
+            m.defeated = true;
+            spawnParticles(m.x, m.y, "#e89898", 18, 3.8);
+          }
+        }
+      });
+      return;
+    }
+
+    const enemies = mode === "base" ? baseState.enemies : islandEnemies;
+    for (const enemy of enemies) {
+      if (enemy.defeated || enemy.dying || player.attackHitSet.has(enemy.id)) continue;
+      if (Math.hypot(hx - enemy.x, hy - enemy.y) < 46) {
+        player.attackHitSet.add(enemy.id);
+        enemy.hp -= 1;
+        enemy.hurtTimer = 14;
+        Audio.playSfx("hit");
+        const dx = enemy.x - player.x;
+        const dy = enemy.y - player.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        enemy.knockX = (dx / dist) * 7.2;
+        enemy.knockY = (dy / dist) * 7.2;
+        spawnParticles(enemy.x, enemy.y, "#fff8eb", 12, 3.6);
+        if (enemy.hp <= 0) {
+          enemy.dying = true;
+          enemy.deathTimer = 45; // 인어 사망 5프레임 애니메이션 재생 시간!
+          spawnParticles(enemy.x, enemy.y, "#e89898", 16, 3.6);
+        }
+      }
+    }
+  }
+
+  function updateEnemies() {
+    const enemies = mode === "base" ? baseState.enemies : islandEnemies;
+    for (const e of enemies) {
+      if (e.defeated) continue;
+      if (e.dying) {
+        e.deathTimer -= 1;
+        if (e.deathTimer <= 0) {
+          e.defeated = true;
+          e.dying = false;
+          spawnParticles(e.x, e.y, "#9ef9ff", 14, 3.2);
+        }
+        continue;
+      }
+      if (e.hurtTimer > 0) e.hurtTimer -= 1;
+
+      if (Math.abs(e.knockX) > 0.2 || Math.abs(e.knockY) > 0.2) {
+        if (!isTileBlocked(e.x + e.knockX, e.y + 12)) e.x += e.knockX;
+        if (!isTileBlocked(e.x, e.y + e.knockY + 12)) e.y += e.knockY;
+        e.knockX *= 0.8;
+        e.knockY *= 0.8;
+        continue;
+      }
+
+      const dist = Math.hypot(player.x - e.x, player.y - e.y);
+      let vx = 0;
+      let vy = 0;
+      const canChase = mode === "base" ? dist < 220 : dist < 210 && player.y > 11.2 * TILE_SIZE;
+      e.isChasing = canChase;
+
+      if (canChase) {
+        vx = ((player.x - e.x) / (dist || 1)) * e.speed;
+        vy = ((player.y - e.y) / (dist || 1)) * e.speed;
+      } else {
+        e.patrolPhase += 0.025;
+        const tx = e.homeX + Math.sin(e.patrolPhase) * 58;
+        const ty = e.homeY + Math.cos(e.patrolPhase * 0.7) * 18;
+        const d = Math.hypot(tx - e.x, ty - e.y);
+        if (d > 2) {
+          vx = ((tx - e.x) / d) * 0.9;
+          vy = ((ty - e.y) / d) * 0.9;
+        }
+      }
+
+      if (!isTileBlocked(e.x + vx, e.y + 12)) e.x += vx;
+      if (!isTileBlocked(e.x, e.y + vy + 12)) e.y += vy;
+
+      if (dist < 35) damagePlayer(e.x, e.y, 1);
+    }
+  }
+
+  /** 챕터 2 심해 인어기지 함정 & 스위치 & 보스 포털 */
+  function updateBaseMechanics() {
+    baseState.bubbles.forEach((b) => {
+      b.y -= b.spd;
+      if (b.y < -10) {
+        b.y = canvas.height + 10;
+        b.x = Math.random() * canvas.width;
+      }
+    });
+
+    const col = Math.floor(player.x / TILE_SIZE);
+    const row = Math.floor((player.y + 14) / TILE_SIZE);
+    if (row >= 0 && row < Maps.BASE_GRID.length && col >= 0 && col < Maps.BASE_GRID[0].length) {
+      const ch = Maps.BASE_GRID[row][col];
+      if (ch === ">" && canWalkTo(player.x + 1.55, player.y)) player.x += 1.55;
+      else if (ch === "<" && canWalkTo(player.x - 1.55, player.y)) player.x -= 1.55;
+    }
+
+    baseState.urchins.forEach((u) => {
+      const phase = (globalTick + u.offset) % u.period;
+      if (phase < u.period * 0.5) {
+        const ux = u.tx * TILE_SIZE;
+        const uy = u.ty * TILE_SIZE;
+        if (Math.hypot(player.x - ux, player.y - uy) < 34) damagePlayer(ux, uy, 1);
+      }
+    });
+
+    baseState.clams.forEach((c) => {
+      c.timer += 1;
+      if (c.timer >= c.period) {
+        c.timer = 0;
+        baseState.bullets.push({
+          x: c.tx * TILE_SIZE + c.dirX * 22,
+          y: c.ty * TILE_SIZE + c.dirY * 22,
+          vx: c.dirX * 3.1,
+          vy: c.dirY * 3.1,
+          life: 200,
+        });
+      }
+    });
+
+    for (let i = baseState.bullets.length - 1; i >= 0; i--) {
+      const b = baseState.bullets[i];
+      b.x += b.vx;
+      b.y += b.vy;
+      b.life -= 1;
+      if (b.life <= 0 || isTileBlocked(b.x, b.y)) {
+        spawnParticles(b.x, b.y, "#9ef9ff", 6, 2.0);
+        baseState.bullets.splice(i, 1);
+        continue;
+      }
+      if (Math.hypot(player.x - b.x, player.y - b.y) < 26) {
+        damagePlayer(b.x, b.y, 1);
+        spawnParticles(b.x, b.y, "#9ef9ff", 10, 2.5);
+        baseState.bullets.splice(i, 1);
+      }
+    }
+
+    baseState.switches.forEach((sw) => {
+      if (sw.pressed) return;
+      const sx = sw.tx * TILE_SIZE;
+      const sy = sw.ty * TILE_SIZE;
+      if (Math.hypot(player.x - sx, player.y - sy) < 34) {
+        sw.pressed = true;
+        Audio.playSfx("switch");
+        spawnParticles(sx, sy, "#4ee088", 20, 3.6);
+        const count = baseState.switches.filter((s) => s.pressed).length;
+        updateHud();
+        openDialogue(
+          "수문 스위치 작동!",
+          [
+            count >= 2
+              ? "✨ 딸깍! 좌·우 스위치 2개가 모두 켜졌다! 이제 중앙 [고대 수문] 앞으로 가서 암호를 풀자!"
+              : "✨ 딸깍! 첫 번째 스위치를 밟았다! 반대편 통로의 스위치도 마저 밟으러 가자!",
+          ],
+          sprites.objects.switchOn
+        );
+      }
+    });
+
+    // 열린 수문 너머 대장인어 알현실 포털 -> 챕터 3 보스전 진입!
+    if (baseState.gateOpen) {
+      const bx = Maps.BOSS_PORTAL_POS.tx * TILE_SIZE;
+      const by = Maps.BOSS_PORTAL_POS.ty * TILE_SIZE;
+      if (Math.hypot(player.x - bx, player.y - by) < 34) {
+        enterBossArena(true);
+      }
+    }
+  }
+
+  /** 챕터 3: 대장인어 보스전 AI & 탄막 & 주먹밥 지원 */
+  function updateBossBattle() {
+    baseState.bubbles.forEach((b) => {
+      b.y -= b.spd;
+      if (b.y < -10) {
+        b.y = canvas.height + 10;
+        b.x = Math.random() * canvas.width;
+      }
+    });
+
+    if (bossState.defeated) {
+      bossState.defeatTimer += 1;
+      return;
+    }
+    if (bossState.hurtTimer > 0) bossState.hurtTimer -= 1;
+
+    // 주기적으로 회복용 해초 주먹밥 1개 스폰 (초등학생도 끝까지 재미있게 클리어 가능!)
+    if (!bossState.onigiri) {
+      bossState.onigiriSpawnTimer -= 1;
+      if (bossState.onigiriSpawnTimer <= 0) {
+        bossState.onigiri = {
+          x: 150 + Math.random() * 500,
+          y: 160 + Math.random() * 240,
+        };
+        bossState.onigiriSpawnTimer = 520;
+      }
+    }
+
+    // 보스 행동 패턴 상태 머신
+    bossState.actionTimer -= 1;
+    const isP2 = bossState.phase === 2;
+
+    if (bossState.action === "idle") {
+      // 천천히 유영하며 토끼 쪽을 견제
+      const ang = globalTick * 0.03;
+      const tx = 400 + Math.cos(ang) * 190;
+      const ty = 170 + Math.sin(ang * 1.4) * 55;
+      bossState.x += (tx - bossState.x) * 0.03;
+      bossState.y += (ty - bossState.y) * 0.03;
+
+      if (bossState.actionTimer <= 0) {
+        const roll = Math.random();
+        const aliveMinions = bossState.minions.filter((m) => !m.defeated).length;
+        if (isP2 && aliveMinions < 2 && roll < 0.25) {
+          // 2페이즈 꼬마 인어 소환!
+          bossState.minions.push({
+            id: `minion_${globalTick}`,
+            x: bossState.x + (Math.random() < 0.5 ? -55 : 55),
+            y: bossState.y + 30,
+            hp: 2,
+            maxHp: 2,
+            speed: 1.5,
+            hurtTimer: 0,
+            defeated: false,
+          });
+          spawnParticles(bossState.x, bossState.y, "#ffb3c6", 18, 3.6);
+          Audio.playSfx("switch");
+          bossState.actionTimer = 55;
+        } else if (roll < 0.62) {
+          // 패턴 1: 숟가락 돌진 준비!
+          bossState.action = "dash_prep";
+          bossState.targetX = player.x;
+          bossState.targetY = player.y;
+          bossState.actionTimer = isP2 ? 32 : 42;
+        } else {
+          // 패턴 2: 원형 물방울·음표 파동 발사!
+          bossState.action = "ring";
+          bossState.actionTimer = 35;
+          const count = isP2 ? 10 : 8;
+          const baseAng = Math.atan2(player.y - bossState.y, player.x - bossState.x);
+          for (let i = 0; i < count; i++) {
+            const a = baseAng + (Math.PI * 2 * i) / count;
+            bossState.bullets.push({
+              x: bossState.x,
+              y: bossState.y,
+              vx: Math.cos(a) * (isP2 ? 3.2 : 2.7),
+              vy: Math.sin(a) * (isP2 ? 3.2 : 2.7),
+              life: 210,
+              color: i % 2 === 0 ? "#ff96ae" : "#9ef9ff",
+            });
+          }
+          Audio.playSfx("splash");
+        }
+      }
+    } else if (bossState.action === "dash_prep") {
+      if (bossState.actionTimer <= 0) {
+        const dx = bossState.targetX - bossState.x;
+        const dy = bossState.targetY - bossState.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const spd = isP2 ? 6.6 : 5.6;
+        bossState.dashVx = (dx / d) * spd;
+        bossState.dashVy = (dy / d) * spd;
+        bossState.action = "dash";
+        bossState.actionTimer = 36;
+        Audio.playSfx("spear");
+      }
+    } else if (bossState.action === "dash") {
+      const nx = bossState.x + bossState.dashVx;
+      const ny = bossState.y + bossState.dashVy;
+      if (nx > ARENA_MARGIN + 20 && nx < canvas.width - ARENA_MARGIN - 20) bossState.x = nx;
+      if (ny > ARENA_MARGIN + 20 && ny < canvas.height - ARENA_MARGIN - 20) bossState.y = ny;
+
+      if (globalTick % 4 === 0) {
+        spawnParticles(bossState.x, bossState.y, "#f0c8ab", 3, 1.5);
+      }
+      if (bossState.actionTimer <= 0) {
+        bossState.action = "idle";
+        bossState.actionTimer = isP2 ? 58 : 75;
+      }
+    } else if (bossState.action === "ring") {
+      if (bossState.actionTimer <= 0) {
+        bossState.action = "idle";
+        bossState.actionTimer = isP2 ? 52 : 70;
+      }
+    }
+
+    // 대장인어 본체 접촉 피해
+    if (Math.hypot(player.x - bossState.x, player.y - bossState.y) < 42) {
+      damagePlayer(bossState.x, bossState.y, 1);
+    }
+
+    // 보스 탄막 업데이트
+    for (let i = bossState.bullets.length - 1; i >= 0; i--) {
+      const b = bossState.bullets[i];
+      b.x += b.vx;
+      b.y += b.vy;
+      b.life -= 1;
+      if (
+        b.life <= 0 ||
+        b.x < ARENA_MARGIN - 10 ||
+        b.x > canvas.width - ARENA_MARGIN + 10 ||
+        b.y < ARENA_MARGIN - 10 ||
+        b.y > canvas.height - ARENA_MARGIN + 10
+      ) {
+        bossState.bullets.splice(i, 1);
+        continue;
+      }
+      if (Math.hypot(player.x - b.x, player.y - b.y) < 24) {
+        damagePlayer(b.x, b.y, 1);
+        bossState.bullets.splice(i, 1);
+      }
+    }
+
+    // 소환된 미니 인어 업데이트
+    bossState.minions.forEach((m) => {
+      if (m.defeated) return;
+      if (m.hurtTimer > 0) m.hurtTimer -= 1;
+      const d = Math.hypot(player.x - m.x, player.y - m.y) || 1;
+      m.x += ((player.x - m.x) / d) * m.speed;
+      m.y += ((player.y - m.y) / d) * m.speed;
+      if (d < 34) damagePlayer(m.x, m.y, 1);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. 메인 업데이트 루프
+  // --------------------------------------------------------------------------
+  function update() {
+    globalTick += 1;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.life -= 1;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    if (mode === "diving") {
+      diveTimer += 1;
+      if (diveTimer % 6 === 0) {
+        spawnParticles(player.x + (Math.random() - 0.5) * 34, player.y + 20, "#d8fcff", 4, 2.2);
+      }
+      if (diveTimer > 70) enterUnderwaterBase(true);
+      return;
+    }
+
+    if (mode !== "island" && mode !== "base" && mode !== "boss") return;
+
+    if (player.attackTimer > 0) {
+      player.attackTimer -= 1;
+      checkSpearHit();
+    }
+    if (player.invulnTimer > 0) player.invulnTimer -= 1;
+
+    if (dialogue.active || quizState.active || bossState.choiceOpened) {
+      player.isMoving = false;
+      return;
+    }
+
+    if (Math.abs(player.knockX) > 0.2 || Math.abs(player.knockY) > 0.2) {
+      if (canWalkTo(player.x + player.knockX, player.y)) player.x += player.knockX;
+      if (canWalkTo(player.x, player.y + player.knockY)) player.y += player.knockY;
+      player.knockX *= 0.8;
+      player.knockY *= 0.8;
+    }
+
+    let dx = 0;
+    let dy = 0;
+    if (keys["ArrowUp"] || keys["KeyW"]) { dy -= 1; player.dir = "up"; }
+    if (keys["ArrowDown"] || keys["KeyS"]) { dy += 1; player.dir = "down"; }
+    if (keys["ArrowLeft"] || keys["KeyA"]) { dx -= 1; player.dir = "left"; }
+    if (keys["ArrowRight"] || keys["KeyD"]) { dx += 1; player.dir = "right"; }
+
+    if (dx !== 0 || dy !== 0) {
+      const len = Math.hypot(dx, dy);
+      const vx = (dx / len) * player.speed;
+      const vy = (dy / len) * player.speed;
+      if (canWalkTo(player.x + vx, player.y)) player.x += vx;
+      if (canWalkTo(player.x, player.y + vy)) player.y += vy;
+      player.isMoving = true;
+      player.walkTimer += 1;
+    } else {
+      player.isMoving = false;
+      player.walkTimer = 0;
+    }
+
+    checkAutoPickups();
+
+    if (mode === "boss") {
+      updateBossBattle();
+    } else {
+      updateEnemies();
+      if (mode === "base") updateBaseMechanics();
+
+      const grid = getCurrentGrid();
+      const worldW = grid[0].length * TILE_SIZE;
+      const worldH = grid.length * TILE_SIZE;
+      const targetX = Math.max(0, Math.min(worldW - canvas.width, player.x - canvas.width / 2));
+      const targetY = Math.max(0, Math.min(worldH - canvas.height, player.y - canvas.height / 2));
+      camera.x += (targetX - camera.x) * 0.16;
+      camera.y += (targetY - camera.y) * 0.16;
+    }
+
+    zoneBadge.textContent = getZoneName(mode, player.x, player.y, TILE_SIZE);
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. 렌더링 (타이틀 · 인트로 · 섬/심해 · 보스전 아레나 · 멀티 엔딩 2종)
+  // --------------------------------------------------------------------------
+  function drawShadow(x, y, rx = 18, ry = 7) {
+    ctx.save();
+    ctx.fillStyle = "rgba(38, 22, 14, 0.26)";
+    ctx.beginPath();
+    ctx.ellipse(x, y + 25, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTag(x, y, text, bg = "rgba(58, 32, 22, 0.85)") {
+    ctx.save();
+    ctx.font = "bold 12px 'Malgun Gothic', sans-serif";
+    const w = ctx.measureText(text).width + 14;
+    const rx = Math.round(x - w / 2);
+    const ry = Math.round(y);
+    ctx.fillStyle = bg;
+    ctx.fillRect(rx, ry, w, 19);
+    ctx.fillStyle = "#fff8eb";
+    ctx.textAlign = "center";
+    ctx.fillText(text, Math.round(x), ry + 14);
+    ctx.restore();
+  }
+
+  function drawSpearThrust() {
+    if (player.attackTimer <= 0) return;
+    const progress = Math.sin((player.attackTimer / 14) * Math.PI);
+    const reach = 18 + progress * 28;
+    let ox = 0;
+    let oy = 0;
+    let angle = 0;
+    if (player.dir === "right") { ox = reach; angle = Math.PI / 4; }
+    else if (player.dir === "left") { ox = -reach; angle = -Math.PI * 0.75; }
+    else if (player.dir === "up") { oy = -reach; angle = -Math.PI / 4; }
+    else { oy = reach; angle = Math.PI * 0.75; }
+
+    ctx.save();
+    ctx.translate(player.x + ox, player.y + oy);
+    ctx.rotate(angle);
+    ctx.drawImage(sprites.items.spear, -28, -28, 56, 56);
+    ctx.restore();
+  }
+
+  function renderTitleBackground() {
+    const wf = Math.floor(globalTick / 26) % 2;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 13; c++) {
+        let tile = sprites.tiles.grass;
+        if (r === 4 || r === 5) tile = sprites.tiles.sand;
+        else if (r >= 6) tile = sprites.tiles.water[wf];
+        else if ((r + c) % 3 === 0) tile = sprites.tiles.flower;
+        ctx.drawImage(tile, c * 64, r * 64, 64, 64);
+      }
+    }
+    const bob = Math.sin(globalTick * 0.08) * 5;
+    const f = Math.floor(globalTick / 22) % 2;
+    ctx.drawImage(sprites.objects.tree, 30, 36, 92, 92);
+    ctx.drawImage(sprites.objects.tree, 675, 36, 92, 92);
+    ctx.drawImage(sprites.native[f], 58, 325 + bob * 0.4, 72, 72);
+    ctx.drawImage(sprites.nativeTwoLeaf[1 - f], 124, 330 - bob * 0.4, 72, 72);
+    ctx.drawImage(sprites.rabbit.base_hand.down[f], 210, 345 - bob * 0.5, 80, 80);
+    ctx.drawImage(sprites.mermaid[f], 560, 345 + bob, 74, 74);
+    ctx.drawImage(sprites.bossMermaid[f], 640, 315 - bob, 86, 86);
+  }
+
+  function renderIntroCutscene() {
+    const scene = INTRO_SCENES[introIndex];
+    const f = Math.floor(globalTick / 20) % 2;
+    const bob = Math.sin(globalTick * 0.09) * 5;
+    const wf = Math.floor(globalTick / 24) % 2;
+
+    if (scene.id === "peaceful_island") {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 13; c++) {
+          const tile = r >= 6 ? sprites.tiles.water[wf] : r === 5 ? sprites.tiles.sand : (r + c) % 4 === 0 ? sprites.tiles.flower : sprites.tiles.grass;
+          ctx.drawImage(tile, c * 64, r * 64, 64, 64);
+        }
+      }
+      ctx.drawImage(sprites.objects.hut, 110, 60, 128, 128);
+      ctx.drawImage(sprites.objects.hut, 550, 60, 128, 128);
+      ctx.drawImage(sprites.objects.tree, 340, 48, 96, 96);
+      drawShadow(395, 245);
+      ctx.drawImage(sprites.rabbit.base_hand.down[f], 355, 200 + bob * 0.6, 84, 84);
+      drawShadow(265, 245);
+      ctx.drawImage(sprites.native[f], 225, 205 - bob * 0.4, 80, 80);
+      drawShadow(525, 245);
+      ctx.drawImage(sprites.nativeTwoLeaf[1 - f], 485, 205 + bob * 0.4, 80, 80);
+      drawTag(395, 172 + bob * 0.4, "💖 평화로운 휴가 ♪", "rgba(232, 93, 117, 0.9)");
+    } else if (scene.id === "mermaid_meat_incident") {
+      ctx.fillStyle = "#181e30";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#ffe89e";
+      ctx.beginPath();
+      ctx.arc(650, 95, 38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 110, 130, 0.22)";
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 16; i++) {
+        const a = (Math.PI * 2 * i) / 16 + globalTick * 0.01;
+        ctx.beginPath();
+        ctx.moveTo(400 + Math.cos(a) * 70, 195 + Math.sin(a) * 70);
+        ctx.lineTo(400 + Math.cos(a) * 340, 195 + Math.sin(a) * 340);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.drawImage(sprites.items.meat, 336, 125 + bob, 128, 128);
+      drawTag(400, 96, "⚡ 금기된 「인어고기」 사건 발생! ⚡", "rgba(217, 44, 62, 0.95)");
+      ctx.fillStyle = "rgba(10, 10, 18, 0.82)";
+      ctx.beginPath();
+      ctx.ellipse(245, 235, 36, 44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawTag(245, 172, "??? : 냠냠…", "rgba(58, 32, 22, 0.9)");
+    } else if (scene.id === "mermaid_invasion") {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 13; c++) {
+          const tile = r >= 5 ? sprites.tiles.water[wf] : r >= 3 ? sprites.tiles.sand : sprites.tiles.grass;
+          ctx.drawImage(tile, c * 64, r * 64, 64, 64);
+        }
+      }
+      ctx.fillStyle = "rgba(180, 40, 60, 0.16)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(sprites.native[f], 145, 115 + bob * 0.5, 78, 78);
+      ctx.drawImage(sprites.nativeTwoLeaf[1 - f], 255, 130 - bob * 0.5, 78, 78);
+      drawTag(200, 88, "😱 으아악! 인어들이 올라온다!!", "rgba(58, 32, 22, 0.92)");
+      const march = Math.sin(globalTick * 0.08) * 14;
+      ctx.drawImage(sprites.mermaid[f], 420 + march, 195, 78, 78);
+      ctx.drawImage(sprites.mermaid[1 - f], 505 - march, 230, 78, 78);
+      ctx.drawImage(sprites.mermaid[f], 355 + march, 255, 78, 78);
+      ctx.drawImage(sprites.bossMermaid[f], 600, 175 + bob * 0.6, 96, 96);
+      drawTag(648, 146, "💢 감히 인어고기를…!", "rgba(217, 44, 62, 0.95)");
+    } else {
+      ctx.fillStyle = "#224d66";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "rgba(150, 235, 240, 0.14)";
+      ctx.beginPath();
+      ctx.arc(400, 195, 160 + bob * 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(sprites.rabbit.suit_spear.down[f], 348, 135 + bob * 0.5, 104, 104);
+      ctx.drawImage(sprites.objects.chestClosed, 185, 145 - bob, 84, 84);
+      drawTag(227, 238, "🔒 숨겨진 돌창 상자", "rgba(58, 32, 22, 0.9)");
+      ctx.drawImage(sprites.objects.chestClosed, 525, 145 + bob, 84, 84);
+      drawTag(567, 238, "🔒 숨겨진 잠수복 상자", "rgba(58, 32, 22, 0.9)");
+      drawTag(400, 104, "✨ 암산 암호를 풀어 보물을 찾자! ✨", "rgba(22, 122, 111, 0.95)");
+    }
+  }
+
+  /** 챕터 3: 대장인어 보스전 아레나 렌더링 */
+  function renderBossArena() {
+    const f = Math.floor(globalTick / 20) % 2;
+
+    // 1) 고대 인어 신전 타일 배경 (테두리는 성벽)
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 13; c++) {
+        const isWall = r === 0 || r === 7 || c === 0 || c === 12;
+        const img = isWall ? sprites.tiles.base_wall : sprites.tiles.base_floor;
+        ctx.drawImage(img, c * 64, r * 64, 64, 64);
+      }
+    }
+
+    // 아레나 중앙 황금 산호 마법진
+    ctx.save();
+    ctx.strokeStyle = bossState.phase === 2 ? "rgba(255, 110, 135, 0.4)" : "rgba(158, 249, 255, 0.35)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(400, 256, 135, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 네 모서리 산호 기둥 장식
+    [
+      [88, 92], [712, 92], [88, 420], [712, 420]
+    ].forEach(([cx, cy]) => {
+      ctx.drawImage(sprites.objects.coral, cx - 28, cy - 28, 56, 56);
+    });
+
+    // 회복 주먹밥
+    if (bossState.onigiri) {
+      const floatY = Math.sin(globalTick * 0.1) * 4;
+      const o = bossState.onigiri;
+      drawShadow(o.x, o.y - 4, 14, 5);
+      ctx.drawImage(sprites.items.onigiri, Math.round(o.x - 24), Math.round(o.y - 24 + floatY), 48, 48);
+      drawTag(o.x, o.y - 38 + floatY, "🍙 HP+2", "rgba(22, 122, 111, 0.92)");
+    }
+
+    // 숟가락 돌진 예고선 (dash_prep)
+    if (bossState.action === "dash_prep" && !bossState.defeated) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 70, 95, 0.78)";
+      ctx.lineWidth = 5;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(bossState.x, bossState.y);
+      ctx.lineTo(bossState.targetX, bossState.targetY);
+      ctx.stroke();
+      ctx.restore();
+      drawTag(bossState.x, bossState.y - 68, "💢 숟가락 돌진!!", "rgba(217, 44, 62, 0.96)");
+    }
+
+    // 소환 미니 인어들
+    bossState.minions.forEach((m) => {
+      if (m.defeated) return;
+      drawShadow(m.x, m.y, 16, 6);
+      ctx.drawImage(sprites.mermaid[f], Math.round(m.x - 32), Math.round(m.y - 32), 64, 64);
+    });
+
+    // 대장인어 본체 (스프라이트 시트: 대기 4프레임 / 공격 4프레임 / 피격 / 패배 4프레임!)
+    const bob = Math.sin(globalTick * 0.1) * 4;
+    drawShadow(bossState.x, bossState.y + 8, 28, 10);
+    ctx.save();
+    let bossImg = sprites.bossMermaid[Math.floor(globalTick / 16) % sprites.bossMermaid.length];
+    if (bossState.defeated && sprites.bossDefeat) {
+      const dfIdx = Math.min(3, 1 + Math.floor(bossState.defeatTimer / 14));
+      bossImg = sprites.bossDefeat[dfIdx];
+    } else if (bossState.hurtTimer > 0 && sprites.bossDefeat) {
+      bossImg = sprites.bossDefeat[0];
+      if (Math.floor(bossState.hurtTimer / 2) % 2 === 0) ctx.filter = "brightness(1.9)";
+    } else if ((bossState.action === "dash_prep" || bossState.action === "dash" || bossState.action === "ring") && sprites.bossAttack) {
+      bossImg = sprites.bossAttack[Math.floor(globalTick / 8) % sprites.bossAttack.length];
+    }
+    ctx.drawImage(
+      bossImg,
+      Math.round(bossState.x - 52),
+      Math.round(bossState.y - 52 + (bossState.defeated ? 10 : bob)),
+      104,
+      104
+    );
+    ctx.restore();
+
+    // 주인공 토끼
+    const blink = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
+    if (!blink) {
+      const rFrames = sprites.rabbit.suit_spear[player.dir];
+      const walkFrame = player.isMoving ? Math.floor(player.walkTimer / 7) % rFrames.length : 0;
+      const img = rFrames[walkFrame];
+      drawShadow(player.x, player.y);
+      if (player.dir === "up") drawSpearThrust();
+      ctx.drawImage(img, Math.round(player.x - 36), Math.round(player.y - 36), 72, 72);
+      if (player.dir !== "up") drawSpearThrust();
+    }
+
+    // 보스 물방울·음표 탄막
+    bossState.bullets.forEach((b) => {
+      ctx.save();
+      ctx.fillStyle = "#3a2016";
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = b.color;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(b.x - 4, b.y - 4, 3, 3);
+      ctx.restore();
+    });
+
+    // 파티클 & 심해 기포
+    particles.forEach((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
+    });
+    ctx.globalAlpha = 1;
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(216, 252, 255, 0.45)";
+    ctx.lineWidth = 2;
+    baseState.bubbles.forEach((b) => {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // 상단 웅장한 보스 전용 HP 바!
+    const bw = 420;
+    const bx = (canvas.width - bw) / 2;
+    const by = 14;
+    ctx.save();
+    ctx.fillStyle = "rgba(34, 21, 15, 0.9)";
+    ctx.fillRect(bx - 12, by - 4, bw + 24, 38);
+    ctx.strokeStyle = "#f5dc9c";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(bx - 12, by - 4, bw + 24, 38);
+
+    ctx.fillStyle = "#fff8eb";
+    ctx.font = "bold 13px 'Malgun Gothic', sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(
+      bossState.phase === 2 ? "👑 대장인어 (💢 분노 2페이즈!)" : "👑 대장인어",
+      bx,
+      by + 11
+    );
+    ctx.textAlign = "right";
+    ctx.fillText(`HP ${bossState.hp} / ${bossState.maxHp}`, bx + bw, by + 11);
+
+    ctx.fillStyle = "#4d232b";
+    ctx.fillRect(bx, by + 17, bw, 11);
+    ctx.fillStyle = bossState.phase === 2 ? "#ff3b5c" : "#e85d75";
+    ctx.fillRect(bx, by + 17, Math.round((bossState.hp / bossState.maxHp) * bw), 11);
+    ctx.restore();
+  }
+
+  /** 멀티 엔딩 2종 라이브 도트 피날레 씬! */
+  function renderEndingScene() {
+    const wf = Math.floor(globalTick / 26) % 2;
+    const f = Math.floor(globalTick / 20) % 2;
+    const bob = Math.sin(globalTick * 0.09) * 5;
+
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 13; c++) {
+        const tile = r >= 6 ? sprites.tiles.water[wf] : r >= 4 ? sprites.tiles.sand : (r + c) % 3 === 0 ? sprites.tiles.flower : sprites.tiles.grass;
+        ctx.drawImage(tile, c * 64, r * 64, 64, 64);
+      }
+    }
+
+    ctx.drawImage(sprites.objects.tree, 30, 26, 92, 92);
+    ctx.drawImage(sprites.objects.tree, 676, 26, 92, 92);
+
+    if (endingState.type === "peace") {
+      // 진엔딩: 평화의 섬 해변에서 토끼·원주민·인어·대장인어가 함께 화해 파티!!
+      ctx.fillStyle = "rgba(255, 224, 150, 0.18)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.drawImage(sprites.native[f], 115, 165 + bob * 0.5, 78, 78);
+      ctx.drawImage(sprites.nativeTwoLeaf[1 - f], 205, 180 - bob * 0.5, 78, 78);
+      ctx.drawImage(sprites.rabbit.base_hand.down[f], 305, 168 + bob * 0.6, 86, 86);
+      ctx.drawImage(sprites.items.onigiri, 386, 215, 44, 44);
+      ctx.drawImage(sprites.bossMermaid[f], 435, 155 - bob * 0.6, 94, 94);
+      ctx.drawImage(sprites.mermaid[f], 545, 180 + bob * 0.5, 74, 74);
+      ctx.drawImage(sprites.mermaid[1 - f], 625, 170 - bob * 0.5, 74, 74);
+
+      drawTag(400, 118 + bob * 0.4, "🤝 섬과 바다의 영원한 평화협정 파티! 💖", "rgba(22, 122, 111, 0.95)");
+    } else {
+      // 결투 승리 엔딩: 영웅 토끼를 원주민들이 환호하며 축하!
+      ctx.drawImage(sprites.objects.hut, 130, 48, 120, 120);
+      ctx.drawImage(sprites.objects.hut, 550, 48, 120, 120);
+      ctx.drawImage(sprites.native[f], 210, 178 + bob * 0.5, 80, 80);
+      ctx.drawImage(sprites.nativeTwoLeaf[1 - f], 510, 178 - bob * 0.5, 80, 80);
+      ctx.drawImage(sprites.rabbit.base_spear.down[f], 355, 155 + bob * 0.6, 94, 94);
+      drawTag(400, 120 + bob * 0.4, "⚔️ 바다의 수호자 토끼 만세!! ✨", "rgba(217, 44, 62, 0.95)");
+    }
+  }
+
+  function renderMinimap() {
+    if (!showMinimap || mode === "boss") return;
+    const grid = getCurrentGrid();
+    const rows = grid.length;
+    const cols = grid[0].length;
+    const scale = 5;
+    const mw = cols * scale;
+    const mh = rows * scale;
+    const ox = canvas.width - mw - 14;
+    const oy = 14;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(42, 24, 16, 0.88)";
+    ctx.fillRect(ox - 4, oy - 4, mw + 8, mh + 8);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ch = grid[r][c];
+        if (mode === "base") {
+          ctx.fillStyle =
+            ch === "#" ? "#12263b"
+            : ch === "G" ? (baseState.gateOpen ? "#3f8fa6" : "#ff5c70")
+            : ch === "B" ? "#ff96ae"
+            : ch === ">" || ch === "<" ? "#4ad8f0"
+            : ch === "_" ? "#2c748a"
+            : "#1c587a";
+        } else {
+          ctx.fillStyle =
+            ch === "W" ? "#3898c4"
+            : ch === "S" ? "#f5dc9c"
+            : ch === "P" ? "#d9b37c"
+            : ch === "D" ? "#9c6234"
+            : "#78c866";
+        }
+        ctx.fillRect(ox + c * scale, oy + r * scale, scale, scale);
+      }
+    }
+
+    if (mode === "base") {
+      baseState.switches.forEach((sw) => {
+        ctx.fillStyle = sw.pressed ? "#4ee088" : "#ffe066";
+        ctx.fillRect(ox + sw.tx * scale - 2, oy + sw.ty * scale - 2, 5, 5);
+      });
+    } else {
+      ctx.fillStyle = "#00f0ff";
+      ctx.fillRect(ox + Maps.DIVE_POINT.tx * scale - 2, oy + Maps.DIVE_POINT.ty * scale - 2, 5, 5);
+    }
+
+    const enemies = mode === "base" ? baseState.enemies : islandEnemies;
+    enemies.forEach((e) => {
+      if (e.defeated) return;
+      ctx.fillStyle = "#ff4057";
+      ctx.fillRect(ox + (e.x / TILE_SIZE) * scale - 1, oy + (e.y / TILE_SIZE) * scale - 1, 3, 3);
+    });
+
+    const px = ox + (player.x / TILE_SIZE) * scale;
+    const py = oy + (player.y / TILE_SIZE) * scale;
+    ctx.fillStyle = "#3a2016";
+    ctx.fillRect(px - 3, py - 3, 6, 6);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(px - 2, py - 2, 4, 4);
+    ctx.restore();
+  }
+
+  function renderPlayWorld() {
+    const grid = getCurrentGrid();
+    const isBase = mode === "base";
+    const rows = grid.length;
+    const cols = grid[0].length;
+    const wf = Math.floor(globalTick / 26) % 2;
+    const animFrame = Math.floor(globalTick / 22) % 2;
+
+    ctx.save();
+    ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
+
+    const startCol = Math.max(0, Math.floor(camera.x / TILE_SIZE));
+    const endCol = Math.min(cols - 1, Math.ceil((camera.x + canvas.width) / TILE_SIZE));
+    const startRow = Math.max(0, Math.floor(camera.y / TILE_SIZE));
+    const endRow = Math.min(rows - 1, Math.ceil((camera.y + canvas.height) / TILE_SIZE));
+
+    for (let r = startRow; r <= endRow; r++) {
+      for (let c = startCol; c <= endCol; c++) {
+        const ch = grid[r][c];
+        let img = sprites.tiles.grass;
+        if (isBase) {
+          if (ch === "#") img = sprites.tiles.base_wall;
+          else if (ch === ".") img = sprites.tiles.deep_sand;
+          else if (ch === "_") img = sprites.tiles.base_floor;
+          else if (ch === ">") img = sprites.tiles.current_right[wf];
+          else if (ch === "<") img = sprites.tiles.current_left[wf];
+          else if (ch === "G") img = baseState.gateOpen ? sprites.tiles.base_floor : sprites.tiles.gate_closed;
+          else if (ch === "B") img = sprites.tiles.boss_portal[wf];
+        } else {
+          if (ch === "F") img = sprites.tiles.flower;
+          else if (ch === "P") img = sprites.tiles.path;
+          else if (ch === "S") img = sprites.tiles.sand;
+          else if (ch === "D") img = sprites.tiles.dock;
+          else if (ch === "W") img = sprites.tiles.water[wf];
+        }
+        ctx.drawImage(img, c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+    }
+
+    if (!isBase) {
+      const diveX = Maps.DIVE_POINT.tx * TILE_SIZE;
+      const diveY = Maps.DIVE_POINT.ty * TILE_SIZE;
+      const pulse = 18 + Math.sin(globalTick * 0.1) * 4;
+      ctx.save();
+      ctx.strokeStyle = player.hasSpear && player.hasSuit ? "#9ef9ff" : "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(diveX, diveY + 18, pulse + 8, pulse * 0.45, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      drawTag(
+        diveX,
+        diveY + 26,
+        player.hasSpear && player.hasSuit ? "🌊 [Space] 심해로 잠수!" : "⚓ 잠수 입구",
+        player.hasSpear && player.hasSuit ? "rgba(22, 122, 111, 0.95)" : "rgba(58, 32, 22, 0.78)"
+      );
+    } else {
+      baseState.switches.forEach((sw, idx) => {
+        const sx = sw.tx * TILE_SIZE;
+        const sy = sw.ty * TILE_SIZE;
+        ctx.drawImage(sw.pressed ? sprites.objects.switchOn : sprites.objects.switchOff, sx - 28, sy - 28, 56, 56);
+        drawTag(sx, sy - 42, sw.pressed ? `✅ 스위치 ${idx + 1} ON` : `🔴 스위치 ${idx + 1}`, sw.pressed ? "rgba(22,122,111,0.9)" : "rgba(180,45,65,0.9)");
+      });
+
+      baseState.urchins.forEach((u) => {
+        const phase = (globalTick + u.offset) % u.period;
+        const active = phase < u.period * 0.5;
+        ctx.drawImage(active ? sprites.objects.urchinOn : sprites.objects.urchinOff, u.tx * TILE_SIZE - 28, u.ty * TILE_SIZE - 28, 56, 56);
+      });
+
+      baseState.clams.forEach((c) => {
+        ctx.drawImage(sprites.objects.clam, c.tx * TILE_SIZE - 28, c.ty * TILE_SIZE - 28, 56, 56);
+      });
+
+      if (!baseState.gateOpen) {
+        const gx = Maps.BASE_GATE_POS.tx * TILE_SIZE;
+        const gy = Maps.BASE_GATE_POS.ty * TILE_SIZE;
+        if (Math.hypot(player.x - gx, player.y - (gy + 28)) < 92) {
+          drawTag(gx, gy - 20, "[Space] 고대 수문 조사", "rgba(232, 93, 117, 0.95)");
+        }
+      } else {
+        const bx = Maps.BOSS_PORTAL_POS.tx * TILE_SIZE;
+        const by = Maps.BOSS_PORTAL_POS.ty * TILE_SIZE;
+        drawTag(bx, by - 40, "👑 대장인어 알현실 (입장!)", "rgba(217, 44, 62, 0.95)");
+      }
+    }
+
+    const floatY = Math.sin(globalTick * 0.09) * 4;
+    const itemsList = isBase ? baseState.items : islandItems;
+    itemsList.forEach((item) => {
+      const ix = item.tx * TILE_SIZE;
+      const iy = item.ty * TILE_SIZE;
+      if (item.isChest) {
+        drawShadow(ix, iy - 2, 18, 6);
+        const img = item.collected ? sprites.objects.chestOpen : sprites.objects.chestClosed;
+        ctx.drawImage(img, Math.round(ix - 30), Math.round(iy - 30), 60, 60);
+        if (!item.collected && Math.hypot(player.x - ix, player.y - iy) < 88) {
+          drawTag(ix, iy - 46, "🔒 [Space] 암호 풀기!", "rgba(232, 93, 117, 0.96)");
+        }
+      } else if (!item.collected) {
+        drawShadow(ix, iy - 4, 15, 5);
+        ctx.drawImage(sprites.items[item.kind], Math.round(ix - 26), Math.round(iy - 26 + floatY), 52, 52);
+        drawTag(ix, iy - 42 + floatY, item.name, "rgba(22, 122, 111, 0.92)");
+      }
+    });
+
+    const renderables = [];
+    getCurrentObjects().forEach((obj) => renderables.push({ type: "object", y: obj.ty * TILE_SIZE + 14, data: obj }));
+    if (!isBase) Maps.ISLAND_NPCS.forEach((npc) => renderables.push({ type: "npc", y: npc.ty * TILE_SIZE, data: npc }));
+    const enemies = isBase ? baseState.enemies : islandEnemies;
+    enemies.forEach((e) => { if (!e.defeated) renderables.push({ type: "enemy", y: e.y, data: e }); });
+    renderables.push({ type: "player", y: player.y, data: player });
+    renderables.sort((a, b) => a.y - b.y);
+
+    renderables.forEach((entry) => {
+      if (entry.type === "object") {
+        const o = entry.data;
+        const ox = o.tx * TILE_SIZE;
+        const oy = o.ty * TILE_SIZE;
+        ctx.drawImage(sprites.objects[o.type], Math.round(ox - o.w / 2), Math.round(oy - o.h / 2), o.w, o.h);
+        if (o.signLines && Math.hypot(player.x - ox, player.y - oy) < 76) {
+          drawTag(ox, oy - 44, "[Space] 읽기", "rgba(232, 93, 117, 0.95)");
+        }
+      } else if (entry.type === "npc") {
+        const n = entry.data;
+        const nx = n.tx * TILE_SIZE;
+        const ny = n.ty * TILE_SIZE;
+        const nImg = n.variant === 1 ? sprites.nativeTwoLeaf[animFrame] : sprites.native[animFrame];
+        drawShadow(nx, ny);
+        ctx.drawImage(nImg, Math.round(nx - 34), Math.round(ny - 34), 68, 68);
+        drawTag(nx, ny - 46, n.name);
+        if (Math.hypot(player.x - nx, player.y - ny) < 76) {
+          drawTag(nx, ny - 68, "[Space] 대화", "rgba(232, 93, 117, 0.95)");
+        }
+      } else if (entry.type === "enemy") {
+        const e = entry.data;
+        drawShadow(e.x, e.y, 17, 6);
+        let mImg = sprites.mermaid[Math.floor(globalTick / 14) % sprites.mermaid.length];
+        if (e.dying && sprites.mermaidDeath) {
+          const progress = 1 - e.deathTimer / 45;
+          const dIdx = Math.min(sprites.mermaidDeath.length - 1, Math.floor(progress * sprites.mermaidDeath.length));
+          mImg = sprites.mermaidDeath[dIdx];
+        } else if (e.isChasing && sprites.mermaidChase) {
+          mImg = sprites.mermaidChase[Math.floor(globalTick / 10) % sprites.mermaidChase.length];
+        }
+
+        if (e.hurtTimer > 0 && Math.floor(e.hurtTimer / 2) % 2 === 0) {
+          ctx.save();
+          ctx.filter = "brightness(2.2)";
+          ctx.drawImage(mImg, Math.round(e.x - 35), Math.round(e.y - 35), 70, 70);
+          ctx.restore();
+        } else {
+          ctx.drawImage(mImg, Math.round(e.x - 35), Math.round(e.y - 35), 70, 70);
+        }
+        if (!e.dying) {
+          const barW = 36;
+          ctx.fillStyle = "#3a2016";
+          ctx.fillRect(Math.round(e.x - barW / 2 - 1), Math.round(e.y - 38), barW + 2, 7);
+          ctx.fillStyle = "#e85d75";
+          ctx.fillRect(Math.round(e.x - barW / 2), Math.round(e.y - 37), Math.round((e.hp / e.maxHp) * barW), 5);
+        }
+      } else {
+        const blink = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
+        if (!blink) {
+          const suitKey = player.hasSuit ? "suit" : "base";
+          const spearKey = player.hasSpear ? "spear" : "hand";
+          const spriteKey = `${suitKey}_${spearKey}`;
+          const rFrames = sprites.rabbit[spriteKey][player.dir];
+          const walkFrame = player.isMoving ? Math.floor(player.walkTimer / 7) % rFrames.length : 0;
+          const img = rFrames[walkFrame];
+
+          let scale = 1;
+          let diveOffsetY = 0;
+          if (mode === "diving") {
+            const t = Math.min(1, diveTimer / 65);
+            scale = Math.max(0.25, 1 - t * 0.75);
+            diveOffsetY = t * 28;
+          }
+          drawShadow(player.x, player.y);
+          if (player.dir === "up") drawSpearThrust();
+          const size = Math.round(72 * scale);
+          ctx.drawImage(img, Math.round(player.x - size / 2), Math.round(player.y - size / 2 + diveOffsetY), size, size);
+          if (player.dir !== "up") drawSpearThrust();
+        }
+      }
+    });
+
+    if (isBase) {
+      baseState.bullets.forEach((b) => {
+        ctx.save();
+        ctx.fillStyle = "#3a2016";
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#9ef9ff";
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(b.x - 4, b.y - 4, 3, 3);
+        ctx.restore();
+      });
+    }
+
+    particles.forEach((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
+    });
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    if (isBase) {
+      ctx.save();
+      ctx.fillStyle = "rgba(18, 92, 130, 0.16)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "rgba(158, 249, 255, 0.06)";
+      for (let i = 0; i < 3; i++) {
+        const sx = 120 + i * 260 + Math.sin(globalTick * 0.015 + i) * 24;
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx + 70, 0);
+        ctx.lineTo(sx - 40, canvas.height);
+        ctx.lineTo(sx - 110, canvas.height);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = "rgba(216, 252, 255, 0.55)";
+      ctx.lineWidth = 2;
+      baseState.bubbles.forEach((b) => {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    if (mode === "diving") {
+      const alpha = Math.min(0.88, (diveTimer / 70) * 0.9);
+      ctx.fillStyle = `rgba(14, 72, 110, ${alpha})`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    renderMinimap();
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (mode === "title") renderTitleBackground();
+    else if (mode === "intro") renderIntroCutscene();
+    else if (mode === "boss") renderBossArena();
+    else if (mode === "ending") renderEndingScene();
+    else renderPlayWorld();
+  }
+
+  // --------------------------------------------------------------------------
+  // 9. 하단 64비트 도트 도감
+  // --------------------------------------------------------------------------
+  function buildSpriteGallery() {
+    const entries = [
+      { label: "토끼 (기본)", canvas: sprites.rabbit.base_hand.down[0], desc: "이미지 레퍼런스 반영! 연노랑 2등신 체형, 귀 뿌리 노란 꽃 화관, 연두 풀치마, 중앙 오밀조밀 눈·입과 분홍 홍조 빗금!" },
+      { label: "토끼 (잠수복)", canvas: sprites.rabbit.suit_hand.down[0], desc: "숨겨진 암산 상자에서 검은 잠수복을 찾아 입은 모습! 바닷속 인어기지로 잠수할 수 있어요." },
+      { label: "원주민(외잎)", canvas: sprites.native[0], desc: "이미지 레퍼런스 반영! 웜그레이 2등신 + 외잎 + 문어발/주름치마 하단 + 눈코입 생략 & 양 뺨 3줄 빗금!" },
+      { label: "원주민(쌍잎)", canvas: sprites.nativeTwoLeaf[0], desc: "머리 위에 나뭇잎 2개가 나란히 달린 쌍잎 원주민 촌장님이에요!" },
+      { label: "인어 (SD)", canvas: sprites.mermaid[0], desc: "이미지 레퍼런스 반영! 새하얀 Blob 상체 + 정수리 붉은 포인트 + 코랄레드 비늘 꼬리 + 점 눈 & 세로로 벌린 입!" },
+      { label: "대장인어", canvas: sprites.bossMermaid[0], desc: "이미지 레퍼런스 반영! 흑갈색 만두 머리 + 붉은 리본 + 붉은 홍채 고양이 눈 + 처진 눈썹 + 수염 + ω 입 + 나무 숟가락 + 코랄레드 꼬리!" },
+      { label: "돌창", canvas: sprites.items.spear, desc: "동쪽 밀림 깊숙한 암호 보물상자에 숨겨진 나무막대+돌 창!" },
+      { label: "잠수복", canvas: sprites.items.suit, desc: "남서쪽 해변 암초 틈새 암호 보물상자에 숨겨진 검은 잠수복!" },
+    ];
+
+    spriteGallery.innerHTML = "";
+    entries.forEach((entry) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "gallery-card";
+
+      const thumb = document.createElement("canvas");
+      thumb.width = 64;
+      thumb.height = 64;
+      const tCtx = thumb.getContext("2d");
+      tCtx.imageSmoothingEnabled = false;
+      tCtx.drawImage(entry.canvas, 0, 0, 64, 64);
+
+      const label = document.createElement("span");
+      label.textContent = entry.label;
+      card.appendChild(thumb);
+      card.appendChild(label);
+
+      card.addEventListener("click", () => {
+        if (mode === "title" || mode === "intro" || mode === "ending" || quizState.active || bossState.choiceOpened) return;
+        const preview = entry.label === "대장인어" ? sprites.bossPortrait.smug : entry.canvas;
+        openDialogue(`도감 · ${entry.label}`, [entry.desc], preview);
+      });
+
+      spriteGallery.appendChild(card);
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 10. 키보드 및 버튼 이벤트 바인딩
+  // --------------------------------------------------------------------------
+  window.addEventListener("keydown", (e) => {
+    Audio.unlock();
+    const code = e.code;
+
+    if (quizState.active) {
+      if (code === "Escape") closeMathQuiz();
+      else if (code === "Enter") checkQuizAnswer(quizInput.value);
+      return;
+    }
+
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+      e.preventDefault();
+    }
+    keys[code] = true;
+
+    if (mode === "title") {
+      if (code === "Space" || code === "Enter") {
+        resetAllState();
+        startIntro();
+      }
+      return;
+    }
+
+    if (mode === "intro") {
+      if (code === "Space" || code === "Enter" || code === "KeyZ") advanceIntro();
+      else if (code === "Escape") enterIsland(true);
+      return;
+    }
+
+    if (mode === "ending") {
+      if (code === "Space" || code === "Enter") {
+        const data = ENDINGS[endingState.type];
+        if (endingState.lineIndex < data.lines.length - 1) {
+          endingState.lineIndex += 1;
+          Audio.playSfx("talk");
+          renderEndingCard();
+        }
+      }
+      return;
+    }
+
+    if (mode === "island" || mode === "base" || mode === "boss") {
+      if (code === "Space" || code === "KeyZ" || code === "Enter") {
+        handlePlayAction();
+      } else if (code === "KeyM") {
+        showMinimap = !showMinimap;
+      } else if (code === "KeyR" && !dialogue.active) {
+        if (mode === "base") {
+          player.x = Maps.BASE_SPAWN.x;
+          player.y = Maps.BASE_SPAWN.y;
+        } else if (mode === "island") {
+          player.x = Maps.PLAYER_SPAWN.x;
+          player.y = Maps.PLAYER_SPAWN.y;
+        }
+      }
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+  });
+
+  cutsceneOverlay.addEventListener("click", (e) => {
+    if (e.target.id === "btnSkipCutscene") return;
+    if (mode === "intro") advanceIntro();
+  });
+
+  // 사운드 음소거 토글
+  btnMute.addEventListener("click", () => {
+    Audio.unlock();
+    const isMuted = Audio.toggleMute();
+    btnMute.textContent = isMuted ? "🔇 소리 OFF" : "🔊 소리 ON";
+  });
+
+  // 퀴즈 버튼
+  document.getElementById("btnQuizSubmit").addEventListener("click", () => checkQuizAnswer(quizInput.value));
+  document.getElementById("btnQuizHint").addEventListener("click", () => {
+    if (!quizState.current) return;
+    quizFeedback.textContent = `💡 힌트: ${quizState.current.hint}`;
+    quizFeedback.className = "quiz-feedback hint";
+  });
+  document.getElementById("btnQuizRefresh").addEventListener("click", () => loadNewQuizProblem());
+  document.getElementById("btnQuizCancel").addEventListener("click", () => closeMathQuiz());
+
+  // 운명의 선택 버튼 (대장인어 처리 vs 평화협정)
+  document.getElementById("btnChooseDefeat").addEventListener("click", () => {
+    bossChoiceModal.classList.add("hidden");
+    bossState.choiceOpened = false;
+    Audio.playSfx("hit");
+    spawnParticles(bossState.x, bossState.y, "#ff5c70", 30, 5.0);
+    openDialogue(
+      "결투의 마침표",
+      [
+        "토끼는 돌창을 힘차게 내질러 대장인어를 먼 심해 너머로 완전히 몰아냈다!",
+        "「으아악— 기억해 두겠다냥!!」 …이렇게 인어들의 섬 습격은 완전히 막을 내렸다!",
+      ],
+      sprites.rabbit.suit_spear.down[0],
+      () => startEnding("defeat")
+    );
+  });
+
+  document.getElementById("btnChoosePeace").addEventListener("click", () => {
+    bossChoiceModal.classList.add("hidden");
+    bossState.choiceOpened = false;
+
+    const completePeace = () => {
+      Audio.playSfx("fanfare");
+      openDialogue(
+        "대장인어 (감동의 미소)",
+        [
+          player.hasLetter
+            ? "어라…?! 이 [평화의 꽃잎 편지]… 원주민들은 채식만 해서 인어고기를 먹은 적이 없다고 적혀 있다냥?!"
+            : "그랬구나… 원주민들은 정말 인어고기를 먹지 않았고, 우리와 싸우고 싶지도 않았다는 거냥?!",
+          "우리가 크게 오해했다냥…! 미안하다냥, 토끼야! 이제부터 섬과 바다는 영원한 친구로 지내자냥! (ω)",
+        ],
+        sprites.bossPortrait.happy,
+        () => startEnding("peace")
+      );
+    };
+
+    if (player.hasLetter) {
+      completePeace();
+    } else {
+      openMathQuiz("평화협정 진심의 암산 암호", "letter", () => completePeace());
+    }
+  });
+
+  // 엔딩 버튼
+  btnEndingNext.addEventListener("click", () => {
+    const data = ENDINGS[endingState.type];
+    if (endingState.lineIndex < data.lines.length - 1) {
+      endingState.lineIndex += 1;
+      Audio.playSfx("talk");
+      renderEndingCard();
+    }
+  });
+  btnEndingReplayBoss.addEventListener("click", () => enterBossArena(false));
+  btnEndingRestart.addEventListener("click", () => {
+    resetAllState();
+    startIntro();
+  });
+
+  // 메인/하단 편의 버튼
+  document.getElementById("btnStartGame").addEventListener("click", () => {
+    resetAllState();
+    startIntro();
+  });
+  document.getElementById("btnSkipIntro").addEventListener("click", () => {
+    resetAllState();
+    enterIsland(true);
+  });
+  document.getElementById("btnSkipCutscene").addEventListener("click", () => enterIsland(true));
+  document.getElementById("btnToggleMinimap").addEventListener("click", () => { showMinimap = !showMinimap; });
+  document.getElementById("btnReplayIntro").addEventListener("click", () => startIntro());
+  document.getElementById("btnWarpBase").addEventListener("click", () => {
+    resetBaseState();
+    enterUnderwaterBase(true);
+  });
+  document.getElementById("btnWarpBoss").addEventListener("click", () => enterBossArena(true));
+  document.getElementById("btnRespawn").addEventListener("click", () => {
+    gameOverOverlay.classList.add("hidden");
+    player.hp = player.maxHp;
+    player.invulnTimer = 45;
+    if (lastPlayMode === "boss") {
+      enterBossArena(false);
+    } else if (lastPlayMode === "base") {
+      player.x = Maps.BASE_SPAWN.x;
+      player.y = Maps.BASE_SPAWN.y;
+      mode = "base";
+    } else {
+      player.x = Maps.PLAYER_SPAWN.x;
+      player.y = Maps.PLAYER_SPAWN.y;
+      mode = "island";
+    }
+    updateHud();
+  });
+
+  function loop() {
+    update();
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  buildSpriteGallery();
+  window.PixelSprites.loadExternalSpriteSheets(sprites, () => {
+    // 대표님 스프라이트 시트(assets/sprites/*.png) 로드 완료 시 하단 도감도 즉시 최신화!
+    buildSpriteGallery();
+  });
+  updateHud();
+  loop();
+})();

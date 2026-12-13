@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>토끼의 바다 대모험 - 64비트 도트 RPG</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <!-- 상단 헤더: 게임 제목, 체력, 획득 아이템, 사운드 토글 -->
+    <header class="game-header">
+      <div class="title-badge">
+        <span class="badge-icon">🐰</span>
+        <h1>토끼의 바다 대모험</h1>
+        <span class="version-tag">COMPLETE · 64-BIT RPG</span>
+      </div>
+      <div class="hud-stats">
+        <div class="stat-pill" id="hud-hp">❤️ HP <span>5 / 5</span></div>
+        <div class="stat-pill" id="hud-spear">🔱 돌창 <span>미획득</span></div>
+        <div class="stat-pill" id="hud-suit">🤿 잠수복 <span>미획득</span></div>
+        <div class="stat-pill" id="hud-letter">📜 평화편지 <span>미획득</span></div>
+        <button id="btnMute" class="pixel-btn small" title="배경음악/효과음 켜기·끄기">🔊 소리 ON</button>
+      </div>
+    </header>
+
+    <!-- 현재 진행 목표(퀘스트 가이드) 바 -->
+    <div class="quest-bar">
+      <span class="quest-label">🧭 현재 목표</span>
+      <span id="questText" class="quest-text">타이틀 화면에서 [모험 시작]을 눌러 모험을 시작하세요!</span>
+      <span id="zoneBadge" class="zone-badge">🏝️ 평화의 섬</span>
+    </div>
+
+    <!-- 메인 게임 영역: 800x512 64비트 도트 탑다운 캔버스 + 오버레이 UI -->
+    <main class="stage-wrapper">
+      <canvas id="gameCanvas" width="800" height="512"></canvas>
+
+      <!-- 1) 타이틀 화면 오버레이 -->
+      <div id="titleOverlay" class="overlay-screen">
+        <div class="title-card">
+          <div class="title-sub">64-BIT PIXEL TOP-DOWN RPG · COMPLETE</div>
+          <h2 class="title-main">🐰 토끼의 바다 대모험 🧜‍♀️</h2>
+          <p class="title-desc">
+            숨겨진 암산 암호를 풀어 <strong>돌창</strong>과 <strong>잠수복</strong>을 찾고,<br />
+            심해 <strong>인어기지</strong>의 함정을 뚫어 <strong>대장인어</strong>와 결투하거나 <strong>평화협정</strong>을 맺으세요!
+          </p>
+          <div class="title-actions">
+            <button id="btnStartGame" class="pixel-btn big accent">▶ 모험 시작 (인트로 보기)</button>
+            <button id="btnSkipIntro" class="pixel-btn big">⏩ 바로 섬 탐험하기</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2) 인트로 컷신 대화 오버레이 -->
+      <div id="cutsceneOverlay" class="cutscene-bar hidden">
+        <div class="cutscene-badge" id="cutsceneBadge">PROLOGUE · 1 / 4</div>
+        <p class="cutscene-text" id="cutsceneText"></p>
+        <div class="cutscene-footer">
+          <button id="btnSkipCutscene" class="pixel-btn small">건너뛰기 (Esc)</button>
+          <span class="dialogue-hint">[Space / Enter / 클릭] 다음 장면 ▶</span>
+        </div>
+      </div>
+
+      <!-- 3) 인게임 RPG 대화창 (캐릭터 초상화 포함) -->
+      <div id="dialogueBox" class="dialogue-box hidden">
+        <div class="portrait-frame">
+          <canvas id="portraitCanvas" width="96" height="96"></canvas>
+        </div>
+        <div class="dialogue-content">
+          <div class="dialogue-name" id="dialogueName">원주민</div>
+          <p class="dialogue-text" id="dialogueText"></p>
+          <div class="dialogue-hint">[Space / Enter] 다음</div>
+        </div>
+      </div>
+
+      <!-- 4) 초등 3~6학년 암산 암호 퀴즈 모달 -->
+      <div id="quizModal" class="overlay-screen hidden">
+        <div class="quiz-card">
+          <div class="quiz-header">
+            <span class="title-sub" id="quizGradeTag">초등 3~6학년 암산 암호</span>
+            <h3 id="quizTitle">🔒 숨겨진 보물상자 암호</h3>
+          </div>
+          <div class="quiz-question" id="quizQuestion">14 × 6 = ?</div>
+          <div class="quiz-choices" id="quizChoices"></div>
+          <div class="quiz-input-row">
+            <input type="number" id="quizInput" placeholder="직접 숫자 입력" autocomplete="off" />
+            <button id="btnQuizSubmit" class="pixel-btn accent">정답 확인</button>
+          </div>
+          <p id="quizFeedback" class="quiz-feedback"></p>
+          <div class="quiz-footer">
+            <button id="btnQuizHint" class="pixel-btn small">💡 암산 힌트</button>
+            <button id="btnQuizRefresh" class="pixel-btn small">🔄 다른 문제</button>
+            <button id="btnQuizCancel" class="pixel-btn small">닫기 (Esc)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5) 대장인어 승리 후 '운명의 선택' 모달 (처리하기 vs 평화협정) -->
+      <div id="bossChoiceModal" class="overlay-screen hidden">
+        <div class="choice-card">
+          <div class="choice-top">
+            <div class="portrait-frame small">
+              <canvas id="choicePortraitCanvas" width="96" height="96"></canvas>
+            </div>
+            <div class="choice-intro">
+              <span class="title-sub">결투 승리! 운명의 선택</span>
+              <h3>대장인어에게 어떻게 할까요?</h3>
+              <p id="choiceSubText">
+                대장인어가 기력을 다하고 쓰러졌다! 지금 토끼의 선택에 따라 섬과 바다의 미래가 바뀝니다.
+              </p>
+            </div>
+          </div>
+          <div class="choice-buttons">
+            <button id="btnChooseDefeat" class="choice-option danger">
+              <strong>⚔️ 대장인어를 처리한다</strong>
+              <span>돌창으로 최후의 일격을 가해 인어들을 완전히 몰아낸다 (ENDING A)</span>
+            </button>
+            <button id="btnChoosePeace" class="choice-option peace">
+              <strong>🤝 오해를 풀고 평화협정을 맺는다</strong>
+              <span id="peaceOptionDesc">원주민의 결백을 전하고 섬과 바다의 화해를 이룬다 (TRUE ENDING B)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6) 멀티 엔딩 피날레 카드 -->
+      <div id="endingOverlay" class="ending-bar hidden">
+        <div class="ending-badge" id="endingBadge">TRUE ENDING B</div>
+        <h3 class="ending-title" id="endingTitle">🌈 섬과 바다의 평화협정!</h3>
+        <p class="ending-text" id="endingText"></p>
+        <p class="ending-tip" id="endingTip"></p>
+        <div class="ending-actions">
+          <button id="btnEndingNext" class="pixel-btn accent">다음 이야기 ▶</button>
+          <button id="btnEndingReplayBoss" class="pixel-btn hidden">👑 다른 선택지 보기 (보스전 재도전)</button>
+          <button id="btnEndingRestart" class="pixel-btn accent hidden">🔄 처음부터 다시 모험하기</button>
+        </div>
+      </div>
+
+      <!-- 7) 체력 0 (기절) 시 재시작 오버레이 -->
+      <div id="gameOverOverlay" class="overlay-screen hidden">
+        <div class="title-card">
+          <div class="title-sub">OH NO! 💦</div>
+          <h2 class="title-main">토끼가 잠시 지쳐 쓰러졌어요!</h2>
+          <p class="title-desc" id="gameOverDesc">
+            체력을 회복하고 안전 지점에서 다시 도전해 보세요!
+          </p>
+          <div class="title-actions">
+            <button id="btnRespawn" class="pixel-btn big accent">❤️ 안전 지점에서 다시 일어나기</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 하단 조작법 & 64비트 도트 도감 패널 -->
+    <section class="control-panel">
+      <div class="panel-block controls-info">
+        <h2>🎮 조작법 (전체 챕터 완결판)</h2>
+        <ul>
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 또는 <kbd>방향키</kbd> : 토끼 이동 (탑다운)</li>
+          <li><kbd>Space</kbd> / <kbd>Z</kbd> / <kbd>Enter</kbd> : 대화 · 상자 열기 · <strong>돌창 찌르기</strong></li>
+          <li><kbd>M</kbd> : 미니맵 토글 · <kbd>R</kbd> : 현재 구역 시작점으로 복귀</li>
+        </ul>
+        <div class="quick-buttons">
+          <button id="btnToggleMinimap" class="pixel-btn">🗺️ 미니맵 (M)</button>
+          <button id="btnReplayIntro" class="pixel-btn">🎬 인트로</button>
+          <button id="btnWarpBase" class="pixel-btn">🌊 챕터2 심해</button>
+          <button id="btnWarpBoss" class="pixel-btn accent">👑 챕터3 대장인어 보스전</button>
+        </div>
+      </div>
+
+      <div class="panel-block gallery-block">
+        <h2>🎨 64비트 도트 도감 (클릭해서 확대 확인)</h2>
+        <div id="spriteGallery" class="sprite-gallery"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 완결판 모듈 스크립트 -->
+  <script src="js/audio.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/quiz.js"></script>
+  <script src="js/maps.js"></script>
+  <script src="js/story.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
