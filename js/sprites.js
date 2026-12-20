@@ -882,16 +882,78 @@
     return pc.toCanvas();
   }
 
-  /** 심해 산호 기둥 (인어기지 장식/벽, 64x64) */
-  function createCoralSprite() {
+  /** 심해 산호 기둥 (isSecret: 숨겨진 버튼을 가리는 통과 가능 반짝 산호!) */
+  function createCoralSprite(isSecret = false) {
     const pc = new PixelCanvas(64, 64);
-    pc.fillEllipse(32, 46, 16, 10, "#d95b7a");
-    pc.fillRotatedEllipse(22, 32, 6, 14, -0.35, "#f07894");
-    pc.fillRotatedEllipse(42, 32, 6, 14, 0.35, "#f07894");
-    pc.fillEllipse(32, 28, 7, 15, "#ff96ae");
+    pc.fillEllipse(32, 46, 16, 10, isSecret ? "#c75ba8" : "#d95b7a");
+    pc.fillRotatedEllipse(22, 32, 6, 14, -0.35, isSecret ? "#e07bc4" : "#f07894");
+    pc.fillRotatedEllipse(42, 32, 6, 14, 0.35, isSecret ? "#e07bc4" : "#f07894");
+    pc.fillEllipse(32, 28, 7, 15, isSecret ? "#ffa8e2" : "#ff96ae");
     pc.applyThickOutline(OUTLINE, 2.0);
-    pc.fillCircle(23, 28, 2, "#ffd1dc");
-    pc.fillCircle(33, 24, 2, "#ffd1dc");
+    // 비밀 산호는 은은한 금빛 반짝이 점이 있어 눈썰미로 발견 가능!
+    pc.fillCircle(23, 28, 2, isSecret ? "#ffe066" : "#ffd1dc");
+    pc.fillCircle(33, 24, 2, isSecret ? "#9ef9ff" : "#ffd1dc");
+    return pc.toCanvas();
+  }
+
+  /** 리듬게임용 심해 물고기 (colorTheme: "gold" | "aqua") */
+  function createRhythmFishSprite(theme = "gold") {
+    const pc = new PixelCanvas(64, 64);
+    const bodyCol = theme === "gold" ? "#ffbe4f" : "#5be0f0";
+    const hiCol = theme === "gold" ? "#ffe999" : "#c7fbff";
+    const finCol = theme === "gold" ? "#f0677a" : "#4a8ef0";
+    const flip = theme === "aqua"; // 왼쪽 레인은 오른쪽 보고, 오른쪽 레인은 왼쪽 보게!
+
+    const setX = (x) => (flip ? 63 - x : x);
+
+    // 꼬리지느러미
+    for (let y = 20; y <= 44; y++) {
+      const dist = Math.abs(y - 32);
+      const xEnd = 18 - Math.round(dist * 0.45);
+      for (let x = 8; x <= xEnd; x++) {
+        pc.set(setX(x), y, finCol);
+      }
+    }
+    // 등·배 지느러미
+    pc.fillRotatedEllipse(setX(33), 17, 9, 4.5, flip ? 0.3 : -0.3, finCol);
+    pc.fillRotatedEllipse(setX(34), 47, 7, 3.8, flip ? -0.3 : 0.3, finCol);
+
+    // 통통한 물고기 몸통
+    pc.fillEllipse(setX(36), 32, 17, 13, bodyCol);
+    pc.shadeEllipse(setX(36), 25, 12, 5, hiCol, bodyCol);
+
+    // 굵은 다크 브라운 외곽선
+    pc.applyThickOutline(OUTLINE, 2.0);
+
+    // 얇은 비늘 & 눈·입 디테일
+    pc.fillCircle(setX(45), 29, 3.2, "#ffffff");
+    pc.fillCircle(setX(46), 29, 1.8, OUTLINE);
+    pc.set(setX(45), 28, "#ffffff");
+    pc.drawArc(setX(34), 32, 3.5, 4.5, -1.0, 1.0, OUTLINE);
+    pc.drawArc(setX(27), 32, 3.5, 4.5, -1.0, 1.0, OUTLINE);
+    return pc.toCanvas();
+  }
+
+  /** 업그레이드 함정: 심해 버블 게이저 (off / warn / on) */
+  function createGeyserSprite(state = "off") {
+    const pc = new PixelCanvas(64, 64);
+    // 바닥 분출구 링
+    pc.fillEllipse(32, 44, 18, 9, "#1c3f59");
+    pc.fillEllipse(32, 44, 12, 5, state === "off" ? "#11283b" : "#4ad8f0");
+    if (state === "warn") {
+      // 분출 직전 경고 거품!
+      pc.fillCircle(26, 36, 4, "#ffe066");
+      pc.fillCircle(37, 34, 5, "#9ef9ff");
+      pc.fillCircle(32, 28, 3, "#ffffff");
+    } else if (state === "on") {
+      // 강력한 고압 거품 기둥 분출!
+      pc.fillRect(22, 12, 20, 32, "#6ee8ff");
+      pc.fillRect(26, 12, 12, 32, "#c9fbff");
+      pc.fillCircle(24, 14, 7, "#9ef9ff");
+      pc.fillCircle(38, 16, 7, "#9ef9ff");
+      pc.fillCircle(32, 10, 8, "#ffffff");
+    }
+    pc.applyThickOutline("#132c45", 1.8);
     return pc.toCanvas();
   }
 
@@ -1099,7 +1161,13 @@
         sign: createSignSprite(),
         chestClosed: createChestSprite(false),
         chestOpen: createChestSprite(true),
-        coral: createCoralSprite(),
+        coral: createCoralSprite(false),
+        fakeCoral: createCoralSprite(true),
+        rhythmFishL: createRhythmFishSprite("gold"),
+        rhythmFishR: createRhythmFishSprite("aqua"),
+        geyserOff: createGeyserSprite("off"),
+        geyserWarn: createGeyserSprite("warn"),
+        geyserOn: createGeyserSprite("on"),
         urchinOn: createUrchinTrapSprite(true),
         urchinOff: createUrchinTrapSprite(false),
         clam: createClamCannonSprite(),

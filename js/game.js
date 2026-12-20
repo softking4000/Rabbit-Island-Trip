@@ -54,8 +54,13 @@
 
   const gameOverOverlay = document.getElementById("gameOverOverlay");
   const gameOverDesc = document.getElementById("gameOverDesc");
+  const rhythmControls = document.getElementById("rhythmControls");
+  const rhythmStatus = document.getElementById("rhythmStatus");
+  const rhythmFailOverlay = document.getElementById("rhythmFailOverlay");
+  const rhythmFailDesc = document.getElementById("rhythmFailDesc");
 
   const hudHp = document.getElementById("hud-hp");
+  const hudAlly = document.getElementById("hud-ally");
   const hudSpear = document.getElementById("hud-spear");
   const hudSuit = document.getElementById("hud-suit");
   const hudLetter = document.getElementById("hud-letter");
@@ -84,8 +89,8 @@
   const player = {
     x: Maps.PLAYER_SPAWN.x,
     y: Maps.PLAYER_SPAWN.y,
-    hp: 5,
-    maxHp: 5,
+    hp: 9, // 기존 5 × 1.7배 상향 -> 9!
+    maxHp: 9,
     speed: 3.5,
     dir: "down",
     hasSpear: false,
@@ -94,19 +99,23 @@
     walkTimer: 0,
     isMoving: false,
     attackTimer: 0,
+    spearReturnTimer: 0, // 공격 후 창이 자연스럽게 돌아오는 페이드 타이머!
     attackHitSet: new Set(),
     invulnTimer: 0,
     knockX: 0,
     knockY: 0,
   };
 
-  // 챕터 1 상태
+  // 챕터 1 상태 (처음엔 섬에 인어 없음 -> 바다에서 주기적으로 스폰되어 상륙!)
   let islandItems = Maps.createIslandItems();
   let islandEnemies = Maps.createIslandEnemies();
+  let islandSpawnIndex = 0;
+  let islandSpawnTimer = 140;
 
-  // 챕터 2 (심해 & 인어기지) 상태
+  // 챕터 2 (확장된 34x24 심해 & 인어기지) 상태
   let baseState = {
     urchins: Maps.createBaseUrchins(),
+    geysers: Maps.createBaseGeysers(),
     clams: Maps.createBaseClams(),
     switches: Maps.createBaseSwitches(),
     enemies: Maps.createBaseEnemies(),
@@ -116,31 +125,89 @@
     gateOpen: false,
   };
 
-  // 챕터 3 (대장인어 보스전 아레나 — 3페이즈 · 6패턴 · 3배 난이도!)
+  // 데미지 상수 (토끼: 기존 1 + 1.5 = 2.5 / 동료 원주민: 0.5)
+  const PLAYER_DAMAGE = 2.5;
+  const ALLY_DAMAGE = 0.5;
+
+  // 동료 원주민 (섬 맨 위 오른쪽 끝에서 평화의 편지를 건네면 합류!)
+  // HP 20, 보스전 전까지는 무적 & 비공격, 보스전 시작 시 무적 해제 & 0.5 데미지로 보스 공격!
+  const ally = {
+    joined: false,
+    x: Maps.PLAYER_SPAWN.x - 52,
+    y: Maps.PLAYER_SPAWN.y,
+    hp: 20,
+    maxHp: 20,
+    speed: 3.15,
+    invulnTimer: 0,
+    attackTimer: 0,
+    attackCooldown: 0,
+    fainted: false,
+    knockX: 0,
+    knockY: 0,
+  };
+
+  // 떠다니는 데미지 텍스트 (-2.5, -0.5 등)
+  let floatingTexts = [];
+
+  // 바다 잠수 10초 심해 물고기 맞추기 리듬게임 상태
+  let rhythmState = {
+    active: false,
+    elapsed: 0,
+    duration: 600,
+    notes: [],
+    hits: 0,
+    failCount: 0, // 5번 실패 시 즉시 섬으로 귀환!
+    maxFails: 5,
+    combo: 0,
+    maxCombo: 0,
+    totalNotes: 0,
+    feedbackText: "",
+    feedbackColor: "#ffe066",
+    feedbackTimer: 0,
+    rabbitTilt: 0,
+    laneFlashL: 0,
+    laneFlashR: 0,
+  };
+
+  // 챕터 3 (대장인어 보스전 아레나 — 2배 크기 1600x1024 · 투척물 엄폐벽 8개 · HP 50!)
   const ARENA_MARGIN = 68;
+  const BOSS_ARENA_W = 1600;
+  const BOSS_ARENA_H = 1024;
+  // 투척물을 막아주는 심해 석벽 엄폐물 8개 (대칭 전략 배치!)
+  const BOSS_WALLS = [
+    { x: 256, y: 256, w: 192, h: 64 },
+    { x: 1152, y: 256, w: 192, h: 64 },
+    { x: 256, y: 704, w: 192, h: 64 },
+    { x: 1152, y: 704, w: 192, h: 64 },
+    { x: 512, y: 448, w: 64, h: 160 },
+    { x: 1024, y: 448, w: 64, h: 160 },
+    { x: 736, y: 148, w: 128, h: 52 },
+    { x: 736, y: 824, w: 128, h: 52 },
+  ];
+
   let bossState = {
-    x: 400,
-    y: 155,
-    hp: 30,
-    maxHp: 30,
-    phase: 1, // 1: 30~21, 2: 20~11, 3: 10~1 (광폭화!)
-    action: "idle", // "idle" | "dash_prep" | "dash" | "triple_prep" | "triple_dash" | "ring" | "spiral"
-    actionTimer: 45,
+    x: 800,
+    y: 340,
+    hp: 60,
+    maxHp: 60,
+    phase: 1, // 1: 60~41, 2: 40~21, 3: 20~0.5
+    action: "idle", // "idle" | "dash_prep" | "dash" | "triple_prep" | "triple_dash" | "dash_recover" | "ring" | "spiral"
+    actionTimer: 60,
     comboLeft: 0,
     spiralAngle: 0,
     dashVx: 0,
     dashVy: 0,
-    targetX: 400,
-    targetY: 360,
+    targetX: 800,
+    targetY: 700,
     hurtTimer: 0,
     defeated: false,
     defeatTimer: 0,
     choiceOpened: false,
     bullets: [],
-    mines: [], // 신규 패턴: 시한부 심해 성게 지뢰 장판!
+    mines: [],
     minions: [],
     onigiri: null,
-    onigiriSpawnTimer: 780,
+    onigiriSpawnTimer: 600,
   };
 
   // 엔딩 상태
@@ -191,7 +258,18 @@
   // --------------------------------------------------------------------------
   function updateHud() {
     hudHp.querySelector("span").textContent = `${player.hp} / ${player.maxHp}`;
-    hudHp.classList.toggle("equipped", player.hp >= 4);
+    hudHp.classList.toggle("equipped", player.hp >= 6);
+
+    if (!ally.joined) {
+      hudAlly.querySelector("span").textContent = "미합류";
+      hudAlly.classList.remove("equipped");
+    } else if (mode === "boss") {
+      hudAlly.querySelector("span").textContent = ally.fainted ? "기절" : `${ally.hp}/${ally.maxHp}`;
+      hudAlly.classList.toggle("equipped", !ally.fainted && ally.hp > 5);
+    } else {
+      hudAlly.querySelector("span").textContent = `무적 (${ally.hp})`;
+      hudAlly.classList.add("equipped");
+    }
 
     hudSpear.querySelector("span").textContent = player.hasSpear ? "장착 완료" : "미획득";
     hudSpear.classList.toggle("equipped", player.hasSpear);
@@ -213,6 +291,8 @@
     quizModal.classList.add("hidden");
     bossChoiceModal.classList.add("hidden");
     endingOverlay.classList.add("hidden");
+    rhythmControls.classList.add("hidden");
+    rhythmFailOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
   }
 
@@ -225,12 +305,21 @@
     player.hasSuit = false;
     player.hasLetter = false;
     player.attackTimer = 0;
+    player.spearReturnTimer = 0;
     player.invulnTimer = 0;
     player.knockX = 0;
     player.knockY = 0;
 
     islandItems = Maps.createIslandItems();
     islandEnemies = Maps.createIslandEnemies();
+    islandSpawnIndex = 0;
+    islandSpawnTimer = 140;
+    ally.joined = false;
+    ally.hp = ally.maxHp;
+    ally.fainted = false;
+    ally.x = Maps.PLAYER_SPAWN.x - 52;
+    ally.y = Maps.PLAYER_SPAWN.y;
+    floatingTexts = [];
     resetBaseState();
     resetBossState();
     particles = [];
@@ -241,6 +330,7 @@
 
   function resetBaseState() {
     baseState.urchins = Maps.createBaseUrchins();
+    baseState.geysers = Maps.createBaseGeysers();
     baseState.clams = Maps.createBaseClams();
     baseState.switches = Maps.createBaseSwitches();
     baseState.enemies = Maps.createBaseEnemies();
@@ -252,19 +342,19 @@
 
   function resetBossState() {
     bossState = {
-      x: 400,
-      y: 155,
-      hp: 30,
-      maxHp: 30,
+      x: 800,
+      y: 340,
+      hp: 60,
+      maxHp: 60,
       phase: 1,
       action: "idle",
-      actionTimer: 45,
+      actionTimer: 60,
       comboLeft: 0,
       spiralAngle: 0,
       dashVx: 0,
       dashVy: 0,
-      targetX: 400,
-      targetY: 360,
+      targetX: 800,
+      targetY: 700,
       hurtTimer: 0,
       defeated: false,
       defeatTimer: 0,
@@ -273,7 +363,7 @@
       mines: [],
       minions: [],
       onigiri: null,
-      onigiriSpawnTimer: 780,
+      onigiriSpawnTimer: 600,
     };
   }
 
@@ -320,6 +410,297 @@
     }
   }
 
+  /** 바다 잠수 10초 심해 물고기 맞추기 리듬게임 시작! (5번 실패 시 섬 귀환) */
+  function startDiveRhythm() {
+    Audio.unlock();
+    Audio.playBgm("base");
+    Audio.playSfx("splash");
+    hideAllOverlays();
+    mode = "rhythm";
+    player.hasSpear = true;
+    player.hasSuit = true;
+
+    const pattern = ["L", "R", "L", "R", "L", "R", "L", "L", "R", "R", "L", "R", "L", "R", "L", "R"];
+    const notes = pattern.map((side, i) => ({
+      id: i,
+      side,
+      targetFrame: 70 + i * 32,
+      hit: false,
+      missed: false,
+    }));
+
+    rhythmState = {
+      active: true,
+      elapsed: 0,
+      duration: 600,
+      notes,
+      hits: 0,
+      failCount: 0,
+      maxFails: 5,
+      combo: 0,
+      maxCombo: 0,
+      totalNotes: notes.length,
+      feedbackText: "🐟 내려오는 심해 물고기를 왼(←)·오(→)로 맞추세요!",
+      feedbackColor: "#ffe066",
+      feedbackTimer: 55,
+      rabbitTilt: 0,
+      laneFlashL: 0,
+      laneFlashR: 0,
+    };
+
+    rhythmControls.classList.remove("hidden");
+    updateHud();
+  }
+
+  /** 리듬게임 5번 실패 시 즉시 평화의 섬으로 강제 귀환! */
+  function triggerRhythmWashBack() {
+    rhythmState.active = false;
+    rhythmControls.classList.add("hidden");
+    Audio.playSfx("hurt");
+    Audio.playBgm("island");
+    mode = "island";
+    lastPlayMode = "island";
+    player.x = Maps.PLAYER_SPAWN.x;
+    player.y = Maps.PLAYER_SPAWN.y;
+    if (ally.joined) {
+      ally.x = player.x - 52;
+      ally.y = player.y;
+    }
+    updateHud();
+    openDialogue(
+      "거센 심해 물살!",
+      ["토끼가 물살에 휩쓸려 섬으로 돌아갔습니다"],
+      sprites.rabbit.suit_hand.down[0]
+    );
+  }
+
+  /** 리듬게임 왼(L) / 오(R) 물고기 맞추기 판정 */
+  function handleRhythmInput(side) {
+    if (mode !== "rhythm" || !rhythmState.active) return;
+
+    if (side === "L") {
+      rhythmState.laneFlashL = 12;
+      rhythmState.rabbitTilt = -12;
+    } else {
+      rhythmState.laneFlashR = 12;
+      rhythmState.rabbitTilt = 12;
+    }
+
+    let bestNote = null;
+    let bestDiff = Infinity;
+    for (const n of rhythmState.notes) {
+      if (n.hit || n.missed) continue;
+      const diff = Math.abs(n.targetFrame - rhythmState.elapsed);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestNote = n;
+      }
+    }
+
+    const hitX = side === "L" ? 280 : 520;
+    const hitY = 345;
+
+    if (bestNote && bestNote.side === side && bestDiff <= 22) {
+      bestNote.hit = true;
+      rhythmState.hits += 1;
+      rhythmState.combo += 1;
+      if (rhythmState.combo > rhythmState.maxCombo) rhythmState.maxCombo = rhythmState.combo;
+
+      if (bestDiff <= 10) {
+        rhythmState.feedbackText = `🐟 PERFECT CATCH!! (${rhythmState.combo} COMBO)`;
+        rhythmState.feedbackColor = "#ffe066";
+      } else {
+        rhythmState.feedbackText = `🐟 GOOD! 물고기 명중! (${rhythmState.combo} COMBO)`;
+        rhythmState.feedbackColor = "#8ef5b5";
+      }
+      rhythmState.feedbackTimer = 28;
+      Audio.playSfx(side === "L" ? "talk" : "switch");
+      spawnParticles(hitX, hitY, side === "L" ? "#ffbe4f" : "#5be0f0", 16, 3.8);
+    } else {
+      rhythmState.combo = 0;
+      rhythmState.failCount += 1;
+      rhythmState.feedbackText = `💦 빗나감! (실패 ${rhythmState.failCount} / ${rhythmState.maxFails})`;
+      rhythmState.feedbackColor = "#ff7890";
+      rhythmState.feedbackTimer = 24;
+      Audio.playSfx("wrong");
+      if (rhythmState.failCount >= rhythmState.maxFails) {
+        triggerRhythmWashBack();
+      }
+    }
+  }
+
+  /** 심해 물고기 맞추기 리듬게임 업데이트 */
+  function updateDiveRhythm() {
+    if (!rhythmState.active) return;
+    rhythmState.elapsed += 1;
+    if (rhythmState.feedbackTimer > 0) rhythmState.feedbackTimer -= 1;
+    if (rhythmState.laneFlashL > 0) rhythmState.laneFlashL -= 1;
+    if (rhythmState.laneFlashR > 0) rhythmState.laneFlashR -= 1;
+    rhythmState.rabbitTilt *= 0.85;
+
+    baseState.bubbles.forEach((b) => {
+      b.y -= b.spd * 2.2;
+      if (b.y < -10) {
+        b.y = canvas.height + 10;
+        b.x = Math.random() * canvas.width;
+      }
+    });
+
+    for (const n of rhythmState.notes) {
+      if (!n.hit && !n.missed && rhythmState.elapsed - n.targetFrame > 22) {
+        n.missed = true;
+        rhythmState.failCount += 1;
+        rhythmState.combo = 0;
+        rhythmState.feedbackText = `💦 물고기를 놓쳤어요! (실패 ${rhythmState.failCount} / ${rhythmState.maxFails})`;
+        rhythmState.feedbackColor = "#ff7890";
+        rhythmState.feedbackTimer = 24;
+        Audio.playSfx("wrong");
+        if (rhythmState.failCount >= rhythmState.maxFails) {
+          triggerRhythmWashBack();
+          return;
+        }
+      }
+    }
+
+    const remainSec = Math.max(0, (rhythmState.duration - rhythmState.elapsed) / 60).toFixed(1);
+    rhythmStatus.textContent = `⏱️ ${remainSec}초 · 🐟 명중 ${rhythmState.hits} · ❌ 실패 ${rhythmState.failCount}/${rhythmState.maxFails}`;
+
+    // 5번 미만 실수로 10초 완주 성공 -> 심해 인어기지 진입!
+    if (rhythmState.elapsed >= rhythmState.duration) {
+      rhythmState.active = false;
+      rhythmControls.classList.add("hidden");
+      Audio.playSfx("fanfare");
+      player.hp = player.maxHp;
+      enterUnderwaterBase(true);
+    }
+  }
+
+  /** 10초 심해 물고기 맞추기 리듬게임 렌더링 */
+  function renderDiveRhythm() {
+    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    grad.addColorStop(0, "#145b87");
+    grad.addColorStop(0.55, "#0d3a5c");
+    grad.addColorStop(1, "#071e36");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 심해 빛줄기 + 기포
+    ctx.save();
+    ctx.fillStyle = "rgba(158, 249, 255, 0.06)";
+    for (let i = 0; i < 3; i++) {
+      const sx = 160 + i * 240 + Math.sin(globalTick * 0.02 + i) * 20;
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx + 65, 0);
+      ctx.lineTo(sx - 40, canvas.height);
+      ctx.lineTo(sx - 105, canvas.height);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = "rgba(180, 245, 255, 0.5)";
+    ctx.lineWidth = 2;
+    baseState.bubbles.forEach((b) => {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    const laneL = 280;
+    const laneR = 520;
+    const hitY = 345;
+
+    [
+      { x: laneL, label: "🐟 왼쪽 물고기 (← / A)", col: "#ffbe4f", flash: rhythmState.laneFlashL },
+      { x: laneR, label: "🐟 오른쪽 물고기 (→ / D)", col: "#5be0f0", flash: rhythmState.laneFlashR },
+    ].forEach((lane) => {
+      ctx.save();
+      ctx.fillStyle = lane.flash > 0 ? "rgba(255, 255, 255, 0.22)" : "rgba(6, 22, 38, 0.48)";
+      ctx.fillRect(lane.x - 66, 48, 132, 350);
+      ctx.strokeStyle = lane.col;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(lane.x - 66, 48, 132, 350);
+
+      // 판정 타겟 그물 링
+      ctx.fillStyle = lane.flash > 0 ? lane.col : "rgba(255, 255, 255, 0.14)";
+      ctx.beginPath();
+      ctx.arc(lane.x, hitY, 36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fff8eb";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([7, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#fff8eb";
+      ctx.font = "bold 12px 'Malgun Gothic', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(lane.label, lane.x, 70);
+      ctx.restore();
+    });
+
+    // 중앙에서 잠수복 입고 심해로 내려가는 토끼 (동료가 있으면 옆에서 같이 내려감!)
+    ctx.save();
+    ctx.translate(400, 220 + Math.sin(globalTick * 0.14) * 8);
+    ctx.rotate((rhythmState.rabbitTilt * Math.PI) / 180);
+    const rFrames = sprites.rabbit.suit_spear.down;
+    const rImg = rFrames[Math.floor(globalTick / 8) % rFrames.length];
+    ctx.drawImage(rImg, -50, -50, 100, 100);
+    ctx.restore();
+
+    if (ally.joined) {
+      const aImg = sprites.nativeTwoLeaf[Math.floor(globalTick / 16) % 2];
+      ctx.drawImage(aImg, 368, 305 + Math.cos(globalTick * 0.12) * 5, 64, 64);
+    }
+
+    // 심해로 내려오며 나타나는 64비트 도트 물고기들!
+    const speedPxPerFrame = 4.6;
+    rhythmState.notes.forEach((n) => {
+      if (n.hit || n.missed) return;
+      const ny = hitY - (n.targetFrame - rhythmState.elapsed) * speedPxPerFrame;
+      if (ny < 45 || ny > 405) return;
+      const nx = n.side === "L" ? laneL : laneR;
+      const swimWiggle = Math.sin(globalTick * 0.25 + n.id) * 6;
+      const fishImg = n.side === "L" ? sprites.objects.rhythmFishL : sprites.objects.rhythmFishR;
+
+      ctx.save();
+      ctx.translate(nx + swimWiggle, ny);
+      ctx.drawImage(fishImg, -34, -34, 68, 68);
+      ctx.restore();
+    });
+
+    // 상단 잠수 깊이 바 (0m -> 100m) + 실패 허용 횟수
+    const pct = Math.min(1, rhythmState.elapsed / rhythmState.duration);
+    ctx.save();
+    ctx.fillStyle = "rgba(18, 28, 44, 0.88)";
+    ctx.fillRect(110, 12, 580, 26);
+    ctx.strokeStyle = "#9ef9ff";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(110, 12, 580, 26);
+    ctx.fillStyle = "#4ee088";
+    ctx.fillRect(113, 15, Math.round(574 * pct), 20);
+    ctx.fillStyle = "#fff8eb";
+    ctx.font = "bold 13px 'Malgun Gothic', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      `🐟 심해 물고기 맞추기 · 깊이 ${Math.round(pct * 100)}m / 100m · 실수 ${rhythmState.failCount} / ${rhythmState.maxFails}`,
+      400,
+      30
+    );
+    ctx.restore();
+
+    if (rhythmState.feedbackTimer > 0 && rhythmState.feedbackText) {
+      drawTag(400, 106, rhythmState.feedbackText, "rgba(34, 21, 15, 0.92)");
+    }
+
+    particles.forEach((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
+    });
+    ctx.globalAlpha = 1;
+  }
+
   function enterUnderwaterBase(showIntroMsg = true) {
     Audio.unlock();
     Audio.playBgm("base");
@@ -332,6 +713,11 @@
     player.y = Maps.BASE_SPAWN.y;
     player.dir = "right";
     player.invulnTimer = 30;
+    if (ally.joined) {
+      ally.x = player.x - 42;
+      ally.y = player.y;
+      ally.fainted = false;
+    }
     camera.x = 0;
     camera.y = Maps.BASE_GRID.length * TILE_SIZE - canvas.height;
     updateHud();
@@ -340,15 +726,15 @@
       openDialogue(
         "심해 인어기지 입구",
         [
-          "🌊 뽀글뽀글… 드디어 깊은 바닷속 [숨겨진 인어기지] 근처에 도착했다!",
-          "성게 가시, 조개 물방울 대포, 해류 함정을 피해 좌·우 스위치 2개를 밟고 고대 수문을 열자!",
+          "🌊 뽀글뽀글… 물고기 리듬 잠수 성공! 드디어 확장된 [심해 인어기지 미로]에 도착했다!",
+          "반짝이는 비밀 산호 뒤에 숨겨진 버튼 2개를 찾고 고대 수문을 열자! (기절하면 섬으로 돌아가니 주의!)",
         ],
         sprites.rabbit.suit_spear.down[0]
       );
     }
   }
 
-  /** 챕터 3: 대장인어의 알현실 보스전 진입! */
+  /** 챕터 3: 대장인어의 알현실 보스전 진입! (동료가 있다면 무적 해제 & 보스전 참전!) */
   function enterBossArena(showIntroDialogue = true) {
     Audio.unlock();
     Audio.playBgm("boss");
@@ -360,24 +746,38 @@
     player.hasSpear = true;
     player.hasSuit = true;
     player.hp = player.maxHp;
-    player.x = 400;
-    player.y = 395;
+    player.x = 800;
+    player.y = 740;
     player.dir = "up";
     player.invulnTimer = 30;
     player.knockX = 0;
     player.knockY = 0;
-    camera.x = 0;
-    camera.y = 0;
+
+    if (ally.joined) {
+      ally.hp = ally.maxHp; // 체력 20으로 보스전 참전! (이제부터 무적 해제!)
+      ally.fainted = false;
+      ally.invulnTimer = 30;
+      ally.attackCooldown = 25;
+      ally.x = 730;
+      ally.y = 740;
+    }
+
+    camera.x = Math.max(0, Math.min(BOSS_ARENA_W - canvas.width, player.x - canvas.width / 2));
+    camera.y = Math.max(0, Math.min(BOSS_ARENA_H - canvas.height, player.y - canvas.height / 2));
     particles = [];
+    floatingTexts = [];
     updateHud();
 
     if (showIntroDialogue) {
+      const allyMsg = ally.joined
+        ? "오호~ 용감한 원주민 동료까지 데려왔냥?! 좋다냥, 둘 다 상대해 주겠다냥!"
+        : "신전의 단단한 석벽 뒤에 숨어 내 투척물을 피하고, 숟가락 돌진 후 틈을 노려보라냥!";
       openDialogue(
         "대장인어",
         [
-          "후후~ 인어기지의 함정을 전부 뚫고 여기까지 내려오다니 꽤 대단한 토끼다냥! (ω)",
-          "하지만 누군가 우리 소중한 인어고기를 먹어버린 대가는 치러야 한다냥!",
-          "내 자랑스러운 숟가락과 바다의 노래를 이겨낸다면… 네 이야기도 들어주겠다냥! 각오하라냥!!",
+          "후후~ 거대한 심해 미로를 뚫고 여기까지 내려오다니 꽤 대단한 토끼다냥! (ω)",
+          allyMsg,
+          "내 체력 60과 바다의 노래를 이겨낸다면… 네 이야기도 들어주겠다냥! 각오하라냥!!",
         ],
         sprites.bossPortrait.angry
       );
@@ -582,14 +982,27 @@
     return mode === "base" ? Maps.BASE_OBJECTS : Maps.ISLAND_OBJECTS;
   }
 
+  /** 보스 아레나 엄폐 벽(BOSS_WALLS) 충돌 검사 (반경 pad 확장 지원) */
+  function hitsBossWall(px, py, pad = 0) {
+    for (const w of BOSS_WALLS) {
+      if (px >= w.x - pad && px <= w.x + w.w + pad && py >= w.y - pad && py <= w.y + w.h + pad) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function isTileBlocked(px, py) {
     if (mode === "boss") {
-      return (
+      if (
         px < ARENA_MARGIN ||
-        px > canvas.width - ARENA_MARGIN ||
+        px > BOSS_ARENA_W - ARENA_MARGIN ||
         py < ARENA_MARGIN + 10 ||
-        py > canvas.height - ARENA_MARGIN + 10
-      );
+        py > BOSS_ARENA_H - ARENA_MARGIN + 10
+      ) {
+        return true;
+      }
+      return hitsBossWall(px, py, 0);
     }
     const grid = getCurrentGrid();
     const col = Math.floor(px / TILE_SIZE);
@@ -648,7 +1061,7 @@
         lastPlayMode === "boss"
           ? "대장인어의 숟가락 돌진을 피한 직후가 반격 찬스예요! 다시 도전해 보세요!"
           : lastPlayMode === "base"
-          ? "잠시 기절했지만 심해 인어기지 입구에서 다시 도전할 수 있어요!"
+          ? "인어기지에서 기절해 평화의 섬 마을 광장으로 돌아갑니다! 다시 준비해서 도전해 보세요!"
           : "원주민들이 토끼를 마을 광장으로 옮겨 정성껏 치료해 주었어요!";
       gameOverOverlay.classList.remove("hidden");
     }
@@ -698,11 +1111,26 @@
       }
 
       for (const npc of Maps.ISLAND_NPCS) {
+        // 이미 동료로 합류한 북동쪽 원주민은 고정 NPC에서 숨김!
+        if (npc.isAllyRecruiter && ally.joined) continue;
         const nx = npc.tx * TILE_SIZE;
         const ny = npc.ty * TILE_SIZE;
         if (Math.hypot(player.x - nx, player.y - ny) < 76) {
           const portrait = npc.variant === 1 ? sprites.nativeTwoLeaf[0] : sprites.native[0];
-          openDialogue(npc.name, npc.getLines(player), portrait);
+          const onClose =
+            npc.isAllyRecruiter && player.hasLetter && !ally.joined
+              ? () => {
+                  ally.joined = true;
+                  ally.hp = ally.maxHp;
+                  ally.fainted = false;
+                  ally.x = nx;
+                  ally.y = ny;
+                  Audio.playSfx("fanfare");
+                  spawnParticles(nx, ny, "#ffe066", 26, 4.2);
+                  updateHud();
+                }
+              : null;
+          openDialogue(npc.name, npc.getLines(player, ally), portrait, onClose);
           return;
         }
       }
@@ -809,7 +1237,7 @@
       if (bossState.onigiri && player.hp < player.maxHp) {
         const o = bossState.onigiri;
         if (Math.hypot(player.x - o.x, player.y - o.y) < 38) {
-          player.hp = Math.min(player.maxHp, player.hp + 1);
+          player.hp = Math.min(player.maxHp, player.hp + 2);
           Audio.playSfx("fanfare");
           spawnParticles(o.x, o.y, "#ffe066", 16, 3.2);
           bossState.onigiri = null;
@@ -829,10 +1257,124 @@
         item.collected = true;
         Audio.playSfx("fanfare");
         spawnParticles(ix, iy, "#ffe066", 16, 3.2);
-        if (item.kind === "onigiri") player.hp = Math.min(player.maxHp, player.hp + 1);
+        if (item.kind === "onigiri") player.hp = Math.min(player.maxHp, player.hp + 2);
         updateHud();
         openDialogue(item.name, item.pickupLines, sprites.items[item.kind]);
         return;
+      }
+    }
+  }
+
+  /** 떠다니는 데미지 숫자 추가 (-2.5, -0.5 등) */
+  function spawnFloatingText(x, y, text, color = "#ffe066") {
+    floatingTexts.push({ x, y, text, color, life: 36, maxLife: 36 });
+  }
+
+  /** 대장인어 보스 피해 공통 함수 (토끼 2.5 데미지 / 동료 0.5 데미지!) */
+  function damageBoss(dmg, srcX, srcY, isAlly = false) {
+    if (bossState.defeated) return;
+    bossState.hp = Math.max(0, +(bossState.hp - dmg).toFixed(1));
+    bossState.hurtTimer = isAlly ? 6 : 14;
+    Audio.playSfx(isAlly ? "talk" : "hit");
+    spawnParticles(bossState.x, bossState.y, isAlly ? "#ffe066" : "#fff8eb", isAlly ? 8 : 16, isAlly ? 2.8 : 4.0);
+    spawnFloatingText(
+      bossState.x + (Math.random() - 0.5) * 30,
+      bossState.y - 44,
+      `-${dmg}`,
+      isAlly ? "#a8f5c8" : "#ffe066"
+    );
+
+    if (bossState.hp <= 40 && bossState.phase === 1) {
+      bossState.phase = 2;
+      spawnParticles(bossState.x, bossState.y, "#ff5c70", 28, 5.0);
+      Audio.playSfx("switch");
+    } else if (bossState.hp <= 20 && bossState.phase === 2) {
+      bossState.phase = 3;
+      spawnParticles(bossState.x, bossState.y, "#ff2a55", 36, 5.6);
+      Audio.playSfx("splash");
+    }
+
+    if (bossState.hp <= 0) {
+      bossState.defeated = true;
+      bossState.bullets = [];
+      bossState.mines = [];
+      bossState.minions = [];
+      Audio.playSfx("victory");
+      spawnParticles(bossState.x, bossState.y, "#ffe066", 34, 5.0);
+      updateHud();
+      openDialogue(
+        "대장인어",
+        [
+          "으으… 졌다냥…! 체력 60에 3페이즈 전력까지 다 썼는데 밀리다니…",
+          "이제… 어쩔 셈이냥? 나를 이대로 처리할 셈이냥… 아니면 할 말이 있냥?",
+        ],
+        sprites.bossPortrait.defeated || sprites.bossPortrait.smug,
+        () => openBossChoiceModal()
+      );
+    }
+  }
+
+  /** 동료 원주민 피격 처리 (보스전에서만 무적 해제! 섬/심해에서는 완전 무적!) */
+  function damageAlly(fromX, fromY, dmg = 1) {
+    if (!ally.joined || ally.fainted || mode !== "boss") return;
+    if (ally.invulnTimer > 0) return;
+    ally.hp = Math.max(0, ally.hp - dmg);
+    ally.invulnTimer = 42;
+    const dx = ally.x - fromX;
+    const dy = ally.y - fromY;
+    const d = Math.hypot(dx, dy) || 1;
+    ally.knockX = (dx / d) * 5.2;
+    ally.knockY = (dy / d) * 5.2;
+    spawnParticles(ally.x, ally.y, "#ff9eaa", 10, 3.0);
+    spawnFloatingText(ally.x, ally.y - 34, `-${dmg}`, "#ff7890");
+    if (ally.hp <= 0) {
+      ally.fainted = true;
+      spawnParticles(ally.x, ally.y, "#fff8eb", 20, 3.6);
+    }
+    updateHud();
+  }
+
+  /** 동료 원주민 AI (섬/심해: 토끼 뒤 추적·무적·비공격 / 보스전: 무적 해제·0.5뎀 보스 공격!) */
+  function updateAlly() {
+    if (!ally.joined) return;
+    if (ally.invulnTimer > 0) ally.invulnTimer -= 1;
+    if (ally.attackTimer > 0) ally.attackTimer -= 1;
+    if (ally.attackCooldown > 0) ally.attackCooldown -= 1;
+
+    if (mode === "boss") {
+      if (ally.fainted || bossState.defeated) return;
+
+      if (Math.abs(ally.knockX) > 0.2 || Math.abs(ally.knockY) > 0.2) {
+        if (!isTileBlocked(ally.x + ally.knockX, ally.y)) ally.x += ally.knockX;
+        if (!isTileBlocked(ally.x, ally.y + ally.knockY)) ally.y += ally.knockY;
+        ally.knockX *= 0.8;
+        ally.knockY *= 0.8;
+      }
+
+      const dx = bossState.x - ally.x;
+      const dy = bossState.y - ally.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist > 66) {
+        const vx = (dx / dist) * ally.speed;
+        const vy = (dy / dist) * ally.speed;
+        if (!hitsBossWall(ally.x + vx, ally.y, 16)) ally.x += vx;
+        if (!hitsBossWall(ally.x, ally.y + vy, 16)) ally.y += vy;
+      } else if (ally.attackCooldown <= 0) {
+        ally.attackTimer = 12;
+        ally.attackCooldown = 46;
+        damageBoss(ALLY_DAMAGE, ally.x, ally.y, true);
+      }
+    } else if (mode === "island" || mode === "base") {
+      const dx = player.x - ally.x;
+      const dy = player.y - ally.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 260) {
+        ally.x = player.x - 40;
+        ally.y = player.y;
+      } else if (dist > 54) {
+        const spd = Math.min(player.speed + 0.2, (dist - 46) * 0.14 + 1.4);
+        ally.x += (dx / dist) * spd;
+        ally.y += (dy / dist) * spd;
       }
     }
   }
@@ -847,44 +1389,11 @@
     else if (player.dir === "up") hy -= reach;
     else hy += reach;
 
-    // 보스전: 대장인어 & 소환 미니 인어 타격
     if (mode === "boss") {
       if (!bossState.defeated && !player.attackHitSet.has("boss")) {
         if (Math.hypot(hx - bossState.x, hy - bossState.y) < 58) {
           player.attackHitSet.add("boss");
-          bossState.hp = Math.max(0, bossState.hp - 1);
-          bossState.hurtTimer = 14;
-          Audio.playSfx("hit");
-          spawnParticles(bossState.x, bossState.y, "#fff8eb", 16, 4.0);
-
-          if (bossState.hp <= 20 && bossState.phase === 1) {
-            bossState.phase = 2;
-            spawnParticles(bossState.x, bossState.y, "#ff5c70", 28, 5.0);
-            Audio.playSfx("switch");
-          } else if (bossState.hp <= 10 && bossState.phase === 2) {
-            bossState.phase = 3;
-            spawnParticles(bossState.x, bossState.y, "#ff2a55", 36, 5.6);
-            Audio.playSfx("splash");
-          }
-
-          if (bossState.hp <= 0) {
-            bossState.defeated = true;
-            bossState.bullets = [];
-            bossState.mines = [];
-            bossState.minions = [];
-            Audio.playSfx("victory");
-            spawnParticles(bossState.x, bossState.y, "#ffe066", 34, 5.0);
-            updateHud();
-            openDialogue(
-              "대장인어",
-              [
-                "으으… 졌다냥…! 3페이즈 전력까지 다 썼는데 작은 토끼의 돌창에 밀리다니…",
-                "이제… 어쩔 셈이냥? 나를 이대로 처리할 셈이냥… 아니면 할 말이 있냥?",
-              ],
-              sprites.bossPortrait.defeated || sprites.bossPortrait.smug,
-              () => openBossChoiceModal()
-            );
-          }
+          damageBoss(PLAYER_DAMAGE, player.x, player.y, false);
         }
       }
 
@@ -892,10 +1401,11 @@
         if (m.defeated || player.attackHitSet.has(m.id)) return;
         if (Math.hypot(hx - m.x, hy - m.y) < 46) {
           player.attackHitSet.add(m.id);
-          m.hp -= 1;
+          m.hp = +(m.hp - PLAYER_DAMAGE).toFixed(1);
           m.hurtTimer = 14;
           Audio.playSfx("hit");
           spawnParticles(m.x, m.y, "#fff8eb", 12, 3.4);
+          spawnFloatingText(m.x, m.y - 26, `-${PLAYER_DAMAGE}`, "#ffe066");
           if (m.hp <= 0) {
             m.defeated = true;
             spawnParticles(m.x, m.y, "#e89898", 18, 3.8);
@@ -910,7 +1420,7 @@
       if (enemy.defeated || enemy.dying || player.attackHitSet.has(enemy.id)) continue;
       if (Math.hypot(hx - enemy.x, hy - enemy.y) < 46) {
         player.attackHitSet.add(enemy.id);
-        enemy.hp -= 1;
+        enemy.hp = Math.max(0, +(enemy.hp - PLAYER_DAMAGE).toFixed(1));
         enemy.hurtTimer = 14;
         Audio.playSfx("hit");
         const dx = enemy.x - player.x;
@@ -919,12 +1429,28 @@
         enemy.knockX = (dx / dist) * 7.2;
         enemy.knockY = (dy / dist) * 7.2;
         spawnParticles(enemy.x, enemy.y, "#fff8eb", 12, 3.6);
+        spawnFloatingText(enemy.x, enemy.y - 28, `-${PLAYER_DAMAGE}`, "#ffe066");
         if (enemy.hp <= 0) {
           enemy.dying = true;
-          enemy.deathTimer = 45; // 인어 사망 5프레임 애니메이션 재생 시간!
+          enemy.deathTimer = 45;
           spawnParticles(enemy.x, enemy.y, "#e89898", 16, 3.6);
         }
       }
+    }
+  }
+
+  /** 챕터 1: 남쪽 바다에서 인어들이 차례로 스폰되어 섬으로 점점 올라오는 시스템! */
+  function updateIslandSeaSpawner() {
+    if (islandSpawnIndex >= Maps.ISLAND_SEA_SPAWNS.length) return;
+    islandSpawnTimer -= 1;
+    if (islandSpawnTimer <= 0) {
+      const spec = Maps.ISLAND_SEA_SPAWNS[islandSpawnIndex];
+      const mermaid = Maps.spawnSeaMermaid(spec, islandSpawnIndex);
+      islandEnemies.push(mermaid);
+      spawnParticles(mermaid.x, mermaid.y, "#9ef9ff", 18, 3.6);
+      Audio.playSfx("splash");
+      islandSpawnIndex += 1;
+      islandSpawnTimer = 240; // 4초마다 한 마리씩 바다에서 스폰되어 섬으로 상륙!
     }
   }
 
@@ -944,18 +1470,38 @@
       if (e.hurtTimer > 0) e.hurtTimer -= 1;
 
       if (Math.abs(e.knockX) > 0.2 || Math.abs(e.knockY) > 0.2) {
-        if (!isTileBlocked(e.x + e.knockX, e.y + 12)) e.x += e.knockX;
-        if (!isTileBlocked(e.x, e.y + e.knockY + 12)) e.y += e.knockY;
+        if (e.emerging || !isTileBlocked(e.x + e.knockX, e.y + 12)) e.x += e.knockX;
+        if (e.emerging || !isTileBlocked(e.x, e.y + e.knockY + 12)) e.y += e.knockY;
         e.knockX *= 0.8;
         e.knockY *= 0.8;
+        continue;
+      }
+
+      // 바다에서 스폰돼 섬으로 점점 기어 올라오는 중!
+      if (e.emerging) {
+        const dx = e.homeX - e.x;
+        const dy = e.homeY - e.y;
+        const d = Math.hypot(dx, dy);
+        e.isChasing = false;
+        if (d < 16) {
+          e.emerging = false;
+          spawnParticles(e.x, e.y, "#f5dc9c", 10, 2.2);
+        } else {
+          const climbSpd = 1.15;
+          e.x += (dx / d) * climbSpd;
+          e.y += (dy / d) * climbSpd;
+          if (globalTick % 14 === 0) {
+            spawnParticles(e.x, e.y + 14, "#b4ebff", 3, 1.4);
+          }
+        }
+        if (Math.hypot(player.x - e.x, player.y - e.y) < 35) damagePlayer(e.x, e.y, 1);
         continue;
       }
 
       const dist = Math.hypot(player.x - e.x, player.y - e.y);
       let vx = 0;
       let vy = 0;
-      // 3배 난이도: 추격 거리 확대 + 숲 경비 인어도 적극적으로 추격!
-      const canChase = mode === "base" ? dist < 310 : dist < 290;
+      const canChase = mode === "base" ? dist < 240 : dist < 250;
       e.isChasing = canChase;
 
       if (canChase) {
@@ -993,17 +1539,29 @@
     const row = Math.floor((player.y + 14) / TILE_SIZE);
     if (row >= 0 && row < Maps.BASE_GRID.length && col >= 0 && col < Maps.BASE_GRID[0].length) {
       const ch = Maps.BASE_GRID[row][col];
-      // 3배 난이도: 해류 밀어내기 강화!
-      if (ch === ">" && canWalkTo(player.x + 2.35, player.y)) player.x += 2.35;
-      else if (ch === "<" && canWalkTo(player.x - 2.35, player.y)) player.x -= 2.35;
+      // 설치 난이도 완화: 부드러운 해류 밀어내기
+      if (ch === ">" && canWalkTo(player.x + 1.45, player.y)) player.x += 1.45;
+      else if (ch === "<" && canWalkTo(player.x - 1.45, player.y)) player.x -= 1.45;
     }
 
     baseState.urchins.forEach((u) => {
       const phase = (globalTick + u.offset) % u.period;
-      if (phase < u.period * 0.5) {
+      if (phase < u.period * 0.42) {
         const ux = u.tx * TILE_SIZE;
         const uy = u.ty * TILE_SIZE;
-        if (Math.hypot(player.x - ux, player.y - uy) < 34) damagePlayer(ux, uy, 1);
+        if (Math.hypot(player.x - ux, player.y - uy) < 32) damagePlayer(ux, uy, 1);
+      }
+    });
+
+    // 업그레이드 함정: 심해 버블 게이저 (0~60% 휴식, 60~80% 경고, 80~100% 분출!)
+    baseState.geysers.forEach((g) => {
+      const ratio = ((globalTick + g.offset) % g.period) / g.period;
+      if (ratio >= 0.8) {
+        const gx = g.tx * TILE_SIZE;
+        const gy = g.ty * TILE_SIZE;
+        if (Math.hypot(player.x - gx, player.y - gy) < 34) {
+          damagePlayer(gx, gy, 1);
+        }
       }
     });
 
@@ -1017,9 +1575,9 @@
           baseState.bullets.push({
             x: c.tx * TILE_SIZE + c.dirX * 22,
             y: c.ty * TILE_SIZE + c.dirY * 22,
-            vx: Math.cos(ang) * 4.4,
-            vy: Math.sin(ang) * 4.4,
-            life: 200,
+            vx: Math.cos(ang) * 3.1,
+            vy: Math.sin(ang) * 3.1,
+            life: 220,
           });
         });
       }
@@ -1074,7 +1632,7 @@
     }
   }
 
-  /** 챕터 3: 대장인어 보스전 AI (3페이즈 · 6가지 패턴 · 3배 난이도!) */
+  /** 챕터 3: 대장인어 보스전 AI (2배 아레나 · 엄폐벽 · HP 50 · 약화 밸런스 · 1.4배 돌진 + 1.3초 딜레이!) */
   function updateBossBattle() {
     baseState.bubbles.forEach((b) => {
       b.y -= b.spd;
@@ -1090,89 +1648,96 @@
     }
     if (bossState.hurtTimer > 0) bossState.hurtTimer -= 1;
 
-    // 3배 난이도: 회복 주먹밥 스폰 간격 길어짐 (HP +1)
+    // 회복용 해초 주먹밥 스폰 (벽과 겹치지 않는 빈 공간에 스폰!)
     if (!bossState.onigiri) {
       bossState.onigiriSpawnTimer -= 1;
       if (bossState.onigiriSpawnTimer <= 0) {
-        bossState.onigiri = {
-          x: 150 + Math.random() * 500,
-          y: 160 + Math.random() * 240,
-        };
-        bossState.onigiriSpawnTimer = 820;
+        for (let tries = 0; tries < 20; tries++) {
+          const ox = 160 + Math.random() * (BOSS_ARENA_W - 320);
+          const oy = 180 + Math.random() * (BOSS_ARENA_H - 360);
+          if (!hitsBossWall(ox, oy, 32)) {
+            bossState.onigiri = { x: ox, y: oy };
+            break;
+          }
+        }
+        bossState.onigiriSpawnTimer = 600;
       }
     }
 
     bossState.actionTimer -= 1;
-    const ph = bossState.phase; // 1, 2, 3
-    const cool = ph === 3 ? 28 : ph === 2 ? 38 : 48;
+    const ph = bossState.phase; // 1(50~35), 2(34~18), 3(17~1)
+    // 공격을 조금 더 약하게: 패턴 간 휴식 쿨타임 여유롭게!
+    const cool = ph === 3 ? 48 : ph === 2 ? 58 : 68;
 
     if (bossState.action === "idle") {
-      // 빠르게 유영하며 압박
-      const ang = globalTick * (0.035 + ph * 0.008);
-      const tx = 400 + Math.cos(ang) * 210;
-      const ty = 175 + Math.sin(ang * 1.5) * 65;
-      bossState.x += (tx - bossState.x) * 0.045;
-      bossState.y += (ty - bossState.y) * 0.045;
+      // 넓은 1600x1024 아레나에서 토끼 주변으로 부드럽게 유영
+      const ang = globalTick * (0.02 + ph * 0.004);
+      const tx = Math.max(220, Math.min(BOSS_ARENA_W - 220, player.x + Math.cos(ang) * 260));
+      const ty = Math.max(220, Math.min(BOSS_ARENA_H - 220, player.y + Math.sin(ang) * 220));
+      const nx = bossState.x + (tx - bossState.x) * 0.028;
+      const ny = bossState.y + (ty - bossState.y) * 0.028;
+      if (!hitsBossWall(nx, bossState.y, 34)) bossState.x = nx;
+      if (!hitsBossWall(bossState.x, ny, 34)) bossState.y = ny;
 
       if (bossState.actionTimer <= 0) {
         const roll = Math.random();
         const aliveMinions = bossState.minions.filter((m) => !m.defeated).length;
 
-        if (ph >= 2 && aliveMinions < (ph === 3 ? 3 : 2) && roll < 0.16) {
-          // 패턴 3: 꼬마 인어 소환 (HP 3, 속도 2.0)
+        if (ph >= 2 && aliveMinions < 2 && roll < 0.14) {
+          // 패턴 3: 꼬마 인어 소환 (HP 3 = 인어 체력 상향 반영, 속도 1.45)
           bossState.minions.push({
             id: `minion_${globalTick}`,
-            x: bossState.x + (Math.random() < 0.5 ? -60 : 60),
+            x: bossState.x + (Math.random() < 0.5 ? -55 : 55),
             y: bossState.y + 30,
             hp: 3,
             maxHp: 3,
-            speed: 1.95 + ph * 0.15,
+            speed: 1.45,
             hurtTimer: 0,
             defeated: false,
           });
-          spawnParticles(bossState.x, bossState.y, "#ffb3c6", 18, 3.8);
+          spawnParticles(bossState.x, bossState.y, "#ffb3c6", 16, 3.4);
           Audio.playSfx("switch");
           bossState.actionTimer = cool;
-        } else if (roll < 0.34) {
-          // 신규 패턴 4: 🌀 나선형 소용돌이 탄막!
+        } else if (roll < 0.30) {
+          // 패턴 4: 나선형 소용돌이 탄막 (약화: 3줄기, 느린 탄속, 엄폐벽에 막힘!)
           bossState.action = "spiral";
-          bossState.actionTimer = ph === 3 ? 65 : 52;
+          bossState.actionTimer = 50;
           bossState.spiralAngle = Math.atan2(player.y - bossState.y, player.x - bossState.x);
           Audio.playSfx("splash");
-        } else if (roll < 0.52) {
-          // 신규 패턴 6: 🌊 시한부 심해 성게 지뢰 폭격! (토끼 주변 포함 3~5개 장판!)
-          const mineCount = ph === 3 ? 5 : ph === 2 ? 4 : 3;
+        } else if (roll < 0.46) {
+          // 패턴 6: 시한부 성게 지뢰 폭격 (약화: 2~3개, 74프레임 여유 예고!)
+          const mineCount = ph === 3 ? 3 : 2;
           for (let i = 0; i < mineCount; i++) {
-            const mx = i === 0 ? player.x : 120 + Math.random() * 560;
-            const my = i === 0 ? player.y : 130 + Math.random() * 280;
+            const mx = i === 0 ? player.x : Math.max(150, Math.min(BOSS_ARENA_W - 150, player.x + (Math.random() - 0.5) * 420));
+            const my = i === 0 ? player.y : Math.max(150, Math.min(BOSS_ARENA_H - 150, player.y + (Math.random() - 0.5) * 320));
             bossState.mines.push({
-              x: Math.max(ARENA_MARGIN + 25, Math.min(canvas.width - ARENA_MARGIN - 25, mx)),
-              y: Math.max(ARENA_MARGIN + 35, Math.min(canvas.height - ARENA_MARGIN - 25, my)),
-              timer: ph === 3 ? 46 : 56,
-              maxTimer: ph === 3 ? 46 : 56,
+              x: mx,
+              y: my,
+              timer: 74,
+              maxTimer: 74,
               exploded: false,
             });
           }
           Audio.playSfx("switch");
           bossState.actionTimer = cool;
-        } else if (ph >= 2 && roll < 0.72) {
-          // 신규 패턴 5: ⚡ 3연속 지그재그 숟가락 콤보 돌진!
+        } else if (ph >= 2 && roll < 0.64) {
+          // 패턴 5: 연속 지그재그 숟가락 돌진 (약화: 2연타, 끝난 뒤 1.3초 딜레이!)
           bossState.action = "triple_prep";
           bossState.comboLeft = ph === 3 ? 3 : 2;
           bossState.targetX = player.x;
           bossState.targetY = player.y;
-          bossState.actionTimer = 24;
-        } else if (roll < 0.87) {
-          // 패턴 1: 고속 숟가락 돌진
+          bossState.actionTimer = 32;
+        } else if (roll < 0.84) {
+          // 패턴 1: 1.4배 긴 숟가락 돌진 (끝난 뒤 1.3초 = 78프레임 딜레이!)
           bossState.action = "dash_prep";
           bossState.targetX = player.x;
           bossState.targetY = player.y;
-          bossState.actionTimer = ph === 3 ? 22 : ph === 2 ? 28 : 34;
-        } else {
-          // 패턴 2: 강화 2연발 원형 물방울 파동!
-          bossState.action = "ring";
           bossState.actionTimer = 36;
-          fireBossRing(ph === 3 ? 14 : ph === 2 ? 12 : 10, 0, 3.2 + ph * 0.45);
+        } else {
+          // 패턴 2: 원형 물방울 파동 (약화: 6/8/10발 단발, 벽 뒤에 숨으면 완전 차단!)
+          bossState.action = "ring";
+          bossState.actionTimer = 32;
+          fireBossRing(ph === 3 ? 10 : ph === 2 ? 8 : 6, 0, 2.3 + ph * 0.25);
           Audio.playSfx("splash");
         }
       }
@@ -1181,62 +1746,78 @@
         const dx = bossState.targetX - bossState.x;
         const dy = bossState.targetY - bossState.y;
         const d = Math.hypot(dx, dy) || 1;
-        const spd = bossState.action === "triple_prep" ? 7.8 + ph * 0.5 : 6.4 + ph * 0.6;
+        // 숟가락 돌진 거리 약 1.4배 확대! (기존 28f -> 40f, 1.43배 거리!)
+        const spd = bossState.action === "triple_prep" ? 6.6 + ph * 0.3 : 6.2 + ph * 0.35;
         bossState.dashVx = (dx / d) * spd;
         bossState.dashVy = (dy / d) * spd;
         bossState.action = bossState.action === "triple_prep" ? "triple_dash" : "dash";
-        bossState.actionTimer = 28;
+        bossState.actionTimer = 40;
         Audio.playSfx("spear");
       }
     } else if (bossState.action === "dash" || bossState.action === "triple_dash") {
       const nx = bossState.x + bossState.dashVx;
       const ny = bossState.y + bossState.dashVy;
-      if (nx > ARENA_MARGIN + 20 && nx < canvas.width - ARENA_MARGIN - 20) bossState.x = nx;
-      if (ny > ARENA_MARGIN + 20 && ny < canvas.height - ARENA_MARGIN - 20) bossState.y = ny;
+      const hitWall =
+        nx <= ARENA_MARGIN + 26 ||
+        nx >= BOSS_ARENA_W - ARENA_MARGIN - 26 ||
+        ny <= ARENA_MARGIN + 26 ||
+        ny >= BOSS_ARENA_H - ARENA_MARGIN - 26 ||
+        hitsBossWall(nx, ny, 30);
+
+      if (!hitWall) {
+        bossState.x = nx;
+        bossState.y = ny;
+      } else {
+        // 엄폐 벽에 부딪히면 쾅! 멈추며 즉시 1.3초 빈틈 노출!
+        spawnParticles(bossState.x, bossState.y, "#ffe066", 14, 3.2);
+        Audio.playSfx("hit");
+        bossState.actionTimer = 0;
+        bossState.comboLeft = 0;
+      }
 
       if (globalTick % 3 === 0) {
         spawnParticles(bossState.x, bossState.y, "#ff96ae", 3, 1.8);
       }
+
       if (bossState.actionTimer <= 0) {
         if (bossState.action === "triple_dash" && bossState.comboLeft > 1) {
           bossState.comboLeft -= 1;
           bossState.action = "triple_prep";
           bossState.targetX = player.x;
           bossState.targetY = player.y;
-          bossState.actionTimer = 18;
+          bossState.actionTimer = 24;
         } else {
-          bossState.action = "idle";
-          bossState.actionTimer = cool;
+          // ★ 숟가락 돌진 종료 후 1.3초(78프레임 @ 60fps) 딜레이 진입!
+          bossState.action = "dash_recover";
+          bossState.actionTimer = 78;
         }
       }
-    } else if (bossState.action === "ring") {
-      // 중간 타이밍에 엇갈린 2차 파동 발사!
-      if (bossState.actionTimer === 18) {
-        fireBossRing(ph === 3 ? 14 : ph === 2 ? 12 : 10, 0.25, 3.5 + ph * 0.45);
-        Audio.playSfx("splash");
+    } else if (bossState.action === "dash_recover") {
+      // 1.3초 동안 제자리에서 숨 고르기 (토끼의 반격 찬스!)
+      if (bossState.actionTimer <= 0) {
+        bossState.action = "idle";
+        bossState.actionTimer = Math.round(cool * 0.5);
       }
+    } else if (bossState.action === "ring") {
       if (bossState.actionTimer <= 0) {
         bossState.action = "idle";
         bossState.actionTimer = cool;
       }
     } else if (bossState.action === "spiral") {
-      // 중앙으로 이동하며 나선형 소용돌이 탄막 연사!
-      bossState.x += (400 - bossState.x) * 0.08;
-      bossState.y += (230 - bossState.y) * 0.08;
-      if (bossState.actionTimer % 8 === 0) {
-        const arms = ph === 3 ? 5 : 4;
+      if (bossState.actionTimer % 12 === 0) {
+        const arms = 3;
         for (let i = 0; i < arms; i++) {
           const a = bossState.spiralAngle + (Math.PI * 2 * i) / arms;
           bossState.bullets.push({
             x: bossState.x,
             y: bossState.y,
-            vx: Math.cos(a) * (3.3 + ph * 0.35),
-            vy: Math.sin(a) * (3.3 + ph * 0.35),
-            life: 210,
+            vx: Math.cos(a) * (2.4 + ph * 0.2),
+            vy: Math.sin(a) * (2.4 + ph * 0.2),
+            life: 240,
             color: i % 2 === 0 ? "#ffd166" : "#ff6b8b",
           });
         }
-        bossState.spiralAngle += 0.32;
+        bossState.spiralAngle += 0.36;
         Audio.playSfx("talk");
       }
       if (bossState.actionTimer <= 0) {
@@ -1245,25 +1826,27 @@
       }
     }
 
-    // 시한부 심해 성게 지뢰 장판 업데이트!
+    // 시한부 심해 성게 지뢰 장판 업데이트
     for (let i = bossState.mines.length - 1; i >= 0; i--) {
       const mn = bossState.mines[i];
       mn.timer -= 1;
       if (mn.timer <= 0) {
-        // 폭발! 근처 피해 + 십자 물방울 탄막 4발 확산!
-        spawnParticles(mn.x, mn.y, "#c453e8", 20, 4.4);
+        spawnParticles(mn.x, mn.y, "#c453e8", 18, 4.0);
         Audio.playSfx("hit");
-        if (Math.hypot(player.x - mn.x, player.y - mn.y) < 52) {
+        if (Math.hypot(player.x - mn.x, player.y - mn.y) < 48) {
           damagePlayer(mn.x, mn.y, 1);
+        }
+        if (ally.joined && !ally.fainted && Math.hypot(ally.x - mn.x, ally.y - mn.y) < 48) {
+          damageAlly(mn.x, mn.y, 1);
         }
         for (let k = 0; k < 4; k++) {
           const a = (Math.PI / 2) * k + (ph === 3 ? Math.PI / 4 : 0);
           bossState.bullets.push({
             x: mn.x,
             y: mn.y,
-            vx: Math.cos(a) * 3.8,
-            vy: Math.sin(a) * 3.8,
-            life: 160,
+            vx: Math.cos(a) * 2.8,
+            vy: Math.sin(a) * 2.8,
+            life: 180,
             color: "#c88cff",
           });
         }
@@ -1271,12 +1854,13 @@
       }
     }
 
-    // 대장인어 본체 접촉 피해
-    if (Math.hypot(player.x - bossState.x, player.y - bossState.y) < 42) {
+    if (Math.hypot(player.x - bossState.x, player.y - bossState.y) < 38) {
       damagePlayer(bossState.x, bossState.y, 1);
     }
+    if (ally.joined && !ally.fainted && Math.hypot(ally.x - bossState.x, ally.y - bossState.y) < 38) {
+      damageAlly(bossState.x, bossState.y, 1);
+    }
 
-    // 보스 탄막 업데이트
     for (let i = bossState.bullets.length - 1; i >= 0; i--) {
       const b = bossState.bullets[i];
       b.x += b.vx;
@@ -1284,28 +1868,39 @@
       b.life -= 1;
       if (
         b.life <= 0 ||
-        b.x < ARENA_MARGIN - 10 ||
-        b.x > canvas.width - ARENA_MARGIN + 10 ||
-        b.y < ARENA_MARGIN - 10 ||
-        b.y > canvas.height - ARENA_MARGIN + 10
+        b.x < ARENA_MARGIN - 8 ||
+        b.x > BOSS_ARENA_W - ARENA_MARGIN + 8 ||
+        b.y < ARENA_MARGIN - 8 ||
+        b.y > BOSS_ARENA_H - ARENA_MARGIN + 8 ||
+        hitsBossWall(b.x, b.y, 6)
       ) {
+        spawnParticles(b.x, b.y, b.color || "#9ef9ff", 5, 2.0);
         bossState.bullets.splice(i, 1);
         continue;
       }
-      if (Math.hypot(player.x - b.x, player.y - b.y) < 24) {
+      if (Math.hypot(player.x - b.x, player.y - b.y) < 22) {
         damagePlayer(b.x, b.y, 1);
+        bossState.bullets.splice(i, 1);
+        continue;
+      }
+      if (ally.joined && !ally.fainted && Math.hypot(ally.x - b.x, ally.y - b.y) < 22) {
+        damageAlly(b.x, b.y, 1);
         bossState.bullets.splice(i, 1);
       }
     }
 
-    // 소환된 미니 인어 업데이트
     bossState.minions.forEach((m) => {
       if (m.defeated) return;
       if (m.hurtTimer > 0) m.hurtTimer -= 1;
       const d = Math.hypot(player.x - m.x, player.y - m.y) || 1;
-      m.x += ((player.x - m.x) / d) * m.speed;
-      m.y += ((player.y - m.y) / d) * m.speed;
+      const vx = ((player.x - m.x) / d) * m.speed;
+      const vy = ((player.y - m.y) / d) * m.speed;
+      if (!hitsBossWall(m.x + vx, m.y, 18)) m.x += vx;
+      if (!hitsBossWall(m.x, m.y + vy, 18)) m.y += vy;
       if (d < 34) damagePlayer(m.x, m.y, 1);
+      if (ally.joined && !ally.fainted && Math.hypot(ally.x - m.x, ally.y - m.y) < 34) {
+        damageAlly(m.x, m.y, 1);
+      }
     });
   }
 
@@ -1341,12 +1936,25 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y -= 0.7;
+      ft.life -= 1;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+
     if (mode === "diving") {
       diveTimer += 1;
       if (diveTimer % 6 === 0) {
         spawnParticles(player.x + (Math.random() - 0.5) * 34, player.y + 20, "#d8fcff", 4, 2.2);
       }
-      if (diveTimer > 70) enterUnderwaterBase(true);
+      // 잠수 연출 후 10초 왼·오 리듬게임 시작!!
+      if (diveTimer > 55) startDiveRhythm();
+      return;
+    }
+
+    if (mode === "rhythm") {
+      updateDiveRhythm();
       return;
     }
 
@@ -1355,6 +1963,12 @@
     if (player.attackTimer > 0) {
       player.attackTimer -= 1;
       checkSpearHit();
+      // 공격이 끝나는 순간 -> 들고 있던 창이 자연스럽게 돌아오는 페이드인 타이머 시작!
+      if (player.attackTimer === 0 && player.hasSpear) {
+        player.spearReturnTimer = 14;
+      }
+    } else if (player.spearReturnTimer > 0) {
+      player.spearReturnTimer -= 1;
     }
     if (player.invulnTimer > 0) player.invulnTimer -= 1;
 
@@ -1391,10 +2005,16 @@
     }
 
     checkAutoPickups();
+    updateAlly();
 
     if (mode === "boss") {
       updateBossBattle();
+      const targetX = Math.max(0, Math.min(BOSS_ARENA_W - canvas.width, player.x - canvas.width / 2));
+      const targetY = Math.max(0, Math.min(BOSS_ARENA_H - canvas.height, player.y - canvas.height / 2));
+      camera.x += (targetX - camera.x) * 0.16;
+      camera.y += (targetY - camera.y) * 0.16;
     } else {
+      if (mode === "island") updateIslandSeaSpawner();
       updateEnemies();
       if (mode === "base") updateBaseMechanics();
 
@@ -1453,6 +2073,78 @@
     ctx.rotate(angle);
     ctx.drawImage(sprites.items.spear, -28, -28, 56, 56);
     ctx.restore();
+  }
+
+  /**
+   * 주인공 토끼 공용 렌더링:
+   * - 공격 중(attackTimer > 0): 옆에 들고 있는 창을 숨겨(hand 폼) 찌르는 창 1개만 보이게!
+   * - 공격 직후(spearReturnTimer > 0): 맨손 토끼 위로 창 든 모습이 부드럽게 페이드인되어 자연스럽게 복귀!
+   */
+  function drawPlayerEntity(scale = 1, diveOffsetY = 0) {
+    const blink = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
+    if (blink) return;
+
+    const suitKey = player.hasSuit ? "suit" : "base";
+    const hideHeldSpear = !player.hasSpear || player.attackTimer > 0;
+    const handFrames = sprites.rabbit[`${suitKey}_hand`][player.dir];
+    const spearFrames = sprites.rabbit[`${suitKey}_spear`][player.dir];
+    const walkFrame = player.isMoving ? Math.floor(player.walkTimer / 7) % handFrames.length : 0;
+
+    drawShadow(player.x, player.y);
+    if (player.dir === "up") drawSpearThrust();
+
+    const size = Math.round(72 * scale);
+    const dx = Math.round(player.x - size / 2);
+    const dy = Math.round(player.y - size / 2 + diveOffsetY);
+
+    if (hideHeldSpear) {
+      // 공격 중이거나 창이 없을 땐 들고 있는 창을 숨김!
+      ctx.drawImage(handFrames[walkFrame], dx, dy, size, size);
+    } else if (player.spearReturnTimer > 0) {
+      // 공격이 끝난 뒤 14프레임 동안 창이 자연스럽게 페이드인되며 복귀!
+      const alpha = 1 - player.spearReturnTimer / 14;
+      ctx.drawImage(handFrames[walkFrame], dx, dy, size, size);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(spearFrames[walkFrame], dx, dy, size, size);
+      ctx.restore();
+    } else {
+      ctx.drawImage(spearFrames[walkFrame], dx, dy, size, size);
+    }
+
+    if (player.dir !== "up") drawSpearThrust();
+  }
+
+  /** 동료 원주민 렌더링 (섬/심해: 무적 태그 / 보스전: HP 바 + 공격 모션!) */
+  function drawAllyEntity(inBoss) {
+    if (!ally.joined) return;
+    const blink = inBoss && ally.invulnTimer > 0 && Math.floor(ally.invulnTimer / 4) % 2 === 0;
+    if (blink) return;
+
+    const animF = Math.floor(globalTick / 18) % 2;
+    const img = sprites.nativeTwoLeaf[animF];
+    const lunge = ally.attackTimer > 0 ? Math.sin((ally.attackTimer / 12) * Math.PI) * 10 : 0;
+
+    drawShadow(ally.x, ally.y);
+    ctx.save();
+    if (ally.fainted) ctx.globalAlpha = 0.45;
+    ctx.drawImage(img, Math.round(ally.x - 32), Math.round(ally.y - 32 - lunge), 64, 64);
+    ctx.restore();
+
+    if (inBoss) {
+      if (ally.fainted) {
+        drawTag(ally.x, ally.y - 44, "💦 동료 기절", "rgba(90, 60, 60, 0.85)");
+      } else {
+        const bw = 42;
+        ctx.fillStyle = "#3a2016";
+        ctx.fillRect(Math.round(ally.x - bw / 2 - 1), Math.round(ally.y - 40), bw + 2, 7);
+        ctx.fillStyle = "#4ee088";
+        ctx.fillRect(Math.round(ally.x - bw / 2), Math.round(ally.y - 39), Math.round((ally.hp / ally.maxHp) * bw), 5);
+        drawTag(ally.x, ally.y - 60, `🌿 동료 ${ally.hp}`, "rgba(22, 122, 111, 0.9)");
+      }
+    } else {
+      drawTag(ally.x, ally.y - 46, "🌿 동료 (무적)", "rgba(22, 122, 111, 0.9)");
+    }
   }
 
   function renderTitleBackground() {
@@ -1559,31 +2251,63 @@
     }
   }
 
-  /** 챕터 3: 대장인어 보스전 아레나 렌더링 */
+  /** 챕터 3: 2배 확장 대장인어 보스전 아레나(1600x1024) + 엄폐 벽 8개 렌더링 */
   function renderBossArena() {
     const f = Math.floor(globalTick / 20) % 2;
+    const cols = Math.ceil(BOSS_ARENA_W / TILE_SIZE);
+    const rows = Math.ceil(BOSS_ARENA_H / TILE_SIZE);
 
-    // 1) 고대 인어 신전 타일 배경 (테두리는 성벽)
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 13; c++) {
-        const isWall = r === 0 || r === 7 || c === 0 || c === 12;
+    ctx.save();
+    ctx.translate(-Math.round(camera.x), -Math.round(camera.y));
+
+    // 1) 화면에 보이는 신전 바닥 & 외곽 성벽 타일 렌더링
+    const startC = Math.max(0, Math.floor(camera.x / TILE_SIZE));
+    const endC = Math.min(cols - 1, Math.ceil((camera.x + canvas.width) / TILE_SIZE));
+    const startR = Math.max(0, Math.floor(camera.y / TILE_SIZE));
+    const endR = Math.min(rows - 1, Math.ceil((camera.y + canvas.height) / TILE_SIZE));
+
+    for (let r = startR; r <= endR; r++) {
+      for (let c = startC; c <= endC; c++) {
+        const isWall = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
         const img = isWall ? sprites.tiles.base_wall : sprites.tiles.base_floor;
-        ctx.drawImage(img, c * 64, r * 64, 64, 64);
+        ctx.drawImage(img, c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
       }
     }
 
-    // 아레나 중앙 황금 산호 마법진
+    // 아레나 중앙 대형 황금 산호 마법진
     ctx.save();
-    ctx.strokeStyle = bossState.phase === 2 ? "rgba(255, 110, 135, 0.4)" : "rgba(158, 249, 255, 0.35)";
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = bossState.phase === 3 ? "rgba(255, 70, 100, 0.45)" : "rgba(158, 249, 255, 0.35)";
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(400, 256, 135, 0, Math.PI * 2);
+    ctx.arc(BOSS_ARENA_W / 2, BOSS_ARENA_H / 2, 220, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
+    // 2) 투척물 차단용 심해 석벽 엄폐물 8개 렌더링!
+    BOSS_WALLS.forEach((w) => {
+      // 석벽 그림자
+      ctx.fillStyle = "rgba(12, 24, 40, 0.45)";
+      ctx.fillRect(w.x + 5, w.y + 8, w.w, w.h);
+      // 64x64 성벽 타일로 꽉 채우기
+      for (let py = w.y; py < w.y + w.h; py += 32) {
+        for (let px = w.x; px < w.x + w.w; px += 32) {
+          const tw = Math.min(32, w.x + w.w - px);
+          const th = Math.min(32, w.y + w.h - py);
+          ctx.drawImage(sprites.tiles.base_wall, 0, 0, tw, th, px, py, tw, th);
+        }
+      }
+      // 빛나는 산호방어 테두리 (엄폐 벽임을 직관적으로 강조!)
+      ctx.strokeStyle = "#88d8f0";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(w.x + 1.5, w.y + 1.5, w.w - 3, w.h - 3);
+      ctx.strokeStyle = "#3a2016";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(w.x, w.y, w.w, w.h);
+    });
+
     // 네 모서리 산호 기둥 장식
     [
-      [88, 92], [712, 92], [88, 420], [712, 420]
+      [110, 110], [BOSS_ARENA_W - 110, 110], [110, BOSS_ARENA_H - 110], [BOSS_ARENA_W - 110, BOSS_ARENA_H - 110]
     ].forEach(([cx, cy]) => {
       ctx.drawImage(sprites.objects.coral, cx - 28, cy - 28, 56, 56);
     });
@@ -1597,7 +2321,7 @@
       drawTag(o.x, o.y - 38 + floatY, "🍙 HP+1", "rgba(22, 122, 111, 0.92)");
     }
 
-    // 시한부 심해 성게 지뢰 경고 장판 렌더링!
+    // 시한부 심해 성게 지뢰 경고 장판
     bossState.mines.forEach((mn) => {
       const ratio = 1 - mn.timer / mn.maxTimer;
       ctx.save();
@@ -1618,7 +2342,7 @@
       drawTag(mn.x, mn.y - 12, "⚠️ 폭발 임박!", "rgba(180, 25, 65, 0.9)");
     });
 
-    // 숟가락 돌진 / 3연속 콤보 예고선
+    // 숟가락 돌진 / 연속 콤보 예고선 & 1.3초 딜레이 표시
     if ((bossState.action === "dash_prep" || bossState.action === "triple_prep") && !bossState.defeated) {
       ctx.save();
       ctx.strokeStyle = bossState.action === "triple_prep" ? "rgba(255, 224, 60, 0.9)" : "rgba(255, 70, 95, 0.82)";
@@ -1635,6 +2359,9 @@
         bossState.action === "triple_prep" ? `⚡ 연속 숟가락 콤보 (${bossState.comboLeft}회)!` : "💢 숟가락 돌진!!",
         "rgba(217, 44, 62, 0.96)"
       );
+    } else if (bossState.action === "dash_recover" && !bossState.defeated) {
+      const sec = (bossState.actionTimer / 60).toFixed(1);
+      drawTag(bossState.x, bossState.y - 68, `💦 빈틈! 반격 찬스 (${sec}초)`, "rgba(22, 138, 118, 0.96)");
     } else if (bossState.action === "spiral" && !bossState.defeated) {
       drawTag(bossState.x, bossState.y - 68, "🌀 소용돌이 음표 탄막!!", "rgba(155, 50, 210, 0.95)");
     }
@@ -1646,8 +2373,8 @@
       ctx.drawImage(sprites.mermaid[f], Math.round(m.x - 32), Math.round(m.y - 32), 64, 64);
     });
 
-    // 대장인어 본체 (스프라이트 시트: 대기 4프레임 / 공격 4프레임 / 피격 / 패배 4프레임!)
-    const bob = Math.sin(globalTick * 0.1) * 4;
+    // 대장인어 본체 (완벽 불투명! 투명화 모션 없음!)
+    const bob = bossState.action === "dash_recover" ? 0 : Math.sin(globalTick * 0.1) * 4;
     drawShadow(bossState.x, bossState.y + 8, 28, 10);
     ctx.save();
     let bossImg = sprites.bossMermaid[Math.floor(globalTick / 16) % sprites.bossMermaid.length];
@@ -1656,7 +2383,7 @@
       bossImg = sprites.bossDefeat[dfIdx];
     } else if (bossState.hurtTimer > 0 && sprites.bossDefeat) {
       bossImg = sprites.bossDefeat[0];
-      if (Math.floor(bossState.hurtTimer / 2) % 2 === 0) ctx.filter = "brightness(1.9)";
+      if (Math.floor(bossState.hurtTimer / 2) % 2 === 0) ctx.filter = "brightness(1.6)";
     } else if (
       ["dash_prep", "dash", "triple_prep", "triple_dash", "ring", "spiral"].includes(bossState.action) &&
       sprites.bossAttack
@@ -1672,19 +2399,15 @@
     );
     ctx.restore();
 
-    // 주인공 토끼
-    const blink = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
-    if (!blink) {
-      const rFrames = sprites.rabbit.suit_spear[player.dir];
-      const walkFrame = player.isMoving ? Math.floor(player.walkTimer / 7) % rFrames.length : 0;
-      const img = rFrames[walkFrame];
-      drawShadow(player.x, player.y);
-      if (player.dir === "up") drawSpearThrust();
-      ctx.drawImage(img, Math.round(player.x - 36), Math.round(player.y - 36), 72, 72);
-      if (player.dir !== "up") drawSpearThrust();
+    // 주인공 토끼 (공격 시 창 숨김 & 자연 복귀 공용 함수 사용!)
+    drawPlayerEntity(1, 0);
+
+    // 동료 원주민 렌더링 (보스전: 무적 해제 & 0.5 데미지 공격!)
+    if (ally.joined) {
+      drawAllyEntity(true);
     }
 
-    // 보스 물방울·음표 탄막
+    // 보스 투척물 탄막
     bossState.bullets.forEach((b) => {
       ctx.save();
       ctx.fillStyle = "#3a2016";
@@ -1700,16 +2423,30 @@
       ctx.restore();
     });
 
-    // 파티클 & 심해 기포
+    // 파티클 & 떠다니는 데미지 텍스트 (보스전)
     particles.forEach((p) => {
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
       ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
     });
+    floatingTexts.forEach((ft) => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      ctx.font = "900 16px 'Malgun Gothic', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#3a2016";
+      ctx.fillText(ft.text, Math.round(ft.x) + 1, Math.round(ft.y) + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      ctx.restore();
+    });
     ctx.globalAlpha = 1;
 
+    ctx.restore(); // 월드 카메라 변환 종료!
+
+    // 화면 고정 심해 기포
     ctx.save();
-    ctx.strokeStyle = "rgba(216, 252, 255, 0.45)";
+    ctx.strokeStyle = "rgba(216, 252, 255, 0.42)";
     ctx.lineWidth = 2;
     baseState.bubbles.forEach((b) => {
       ctx.beginPath();
@@ -1718,25 +2455,25 @@
     });
     ctx.restore();
 
-    // 상단 웅장한 보스 전용 HP 바!
+    // 상단 보스 전용 HP 바 (화면 좌상단~중앙 고정, 우측 미니맵과 안 겹치게!)
     const bw = 420;
-    const bx = (canvas.width - bw) / 2;
+    const bx = 28;
     const by = 14;
     ctx.save();
     ctx.fillStyle = "rgba(34, 21, 15, 0.9)";
-    ctx.fillRect(bx - 12, by - 4, bw + 24, 38);
+    ctx.fillRect(bx - 10, by - 4, bw + 20, 38);
     ctx.strokeStyle = "#f5dc9c";
     ctx.lineWidth = 3;
-    ctx.strokeRect(bx - 12, by - 4, bw + 24, 38);
+    ctx.strokeRect(bx - 10, by - 4, bw + 20, 38);
 
     ctx.fillStyle = "#fff8eb";
     ctx.font = "bold 13px 'Malgun Gothic', sans-serif";
     ctx.textAlign = "left";
     ctx.fillText(
       bossState.phase === 3
-        ? "👑 대장인어 (🔥 광폭화 3페이즈!!)"
+        ? "👑 대장인어 (🔥 3페이즈)"
         : bossState.phase === 2
-        ? "👑 대장인어 (💢 분노 2페이즈!)"
+        ? "👑 대장인어 (💢 2페이즈)"
         : "👑 대장인어 (1페이즈)",
       bx,
       by + 11
@@ -1749,6 +2486,9 @@
     ctx.fillStyle = bossState.phase === 3 ? "#ff1f4b" : bossState.phase === 2 ? "#ff4d6a" : "#e85d75";
     ctx.fillRect(bx, by + 17, Math.round((bossState.hp / bossState.maxHp) * bw), 11);
     ctx.restore();
+
+    // 2배 넓어진 보스 아레나 전용 미니맵!
+    renderMinimap();
   }
 
   /** 멀티 엔딩 2종 라이브 도트 피날레 씬! */
@@ -1793,11 +2533,50 @@
   }
 
   function renderMinimap() {
-    if (!showMinimap || mode === "boss") return;
+    if (!showMinimap) return;
+
+    // 보스전 2배 대형 아레나 전용 미니맵!
+    if (mode === "boss") {
+      const mw = 136;
+      const mh = Math.round((BOSS_ARENA_H / BOSS_ARENA_W) * mw);
+      const ox = canvas.width - mw - 14;
+      const oy = 14;
+      const sx = mw / BOSS_ARENA_W;
+      const sy = mh / BOSS_ARENA_H;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(24, 16, 12, 0.88)";
+      ctx.fillRect(ox - 4, oy - 4, mw + 8, mh + 8);
+      ctx.fillStyle = "#225c70";
+      ctx.fillRect(ox, oy, mw, mh);
+
+      // 엄폐 벽 8개 표시
+      ctx.fillStyle = "#88d8f0";
+      BOSS_WALLS.forEach((w) => {
+        ctx.fillRect(ox + w.x * sx, oy + w.y * sy, Math.max(3, w.w * sx), Math.max(3, w.h * sy));
+      });
+
+      // 회복 주먹밥 (노란 점)
+      if (bossState.onigiri) {
+        ctx.fillStyle = "#ffe066";
+        ctx.fillRect(ox + bossState.onigiri.x * sx - 2, oy + bossState.onigiri.y * sy - 2, 4, 4);
+      }
+
+      // 대장인어 (빨간 큰 점)
+      ctx.fillStyle = "#ff3b5c";
+      ctx.fillRect(ox + bossState.x * sx - 4, oy + bossState.y * sy - 4, 8, 8);
+
+      // 토끼 (하얀 점)
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(ox + player.x * sx - 2, oy + player.y * sy - 2, 5, 5);
+      ctx.restore();
+      return;
+    }
+
     const grid = getCurrentGrid();
     const rows = grid.length;
     const cols = grid[0].length;
-    const scale = 5;
+    const scale = cols > 35 ? 3 : 4;
     const mw = cols * scale;
     const mh = rows * scale;
     const ox = canvas.width - mw - 14;
@@ -1831,8 +2610,10 @@
     }
 
     if (mode === "base") {
+      // 숨겨진 버튼은 미니맵에 미리 보여주지 않고, 밟아서 발견한 버튼만 초록 점으로 표시!
       baseState.switches.forEach((sw) => {
-        ctx.fillStyle = sw.pressed ? "#4ee088" : "#ffe066";
+        if (sw.hidden && !sw.pressed) return;
+        ctx.fillStyle = "#4ee088";
         ctx.fillRect(ox + sw.tx * scale - 2, oy + sw.ty * scale - 2, 5, 5);
       });
     } else {
@@ -1913,17 +2694,37 @@
         player.hasSpear && player.hasSuit ? "rgba(22, 122, 111, 0.95)" : "rgba(58, 32, 22, 0.78)"
       );
     } else {
+      // 숨겨진 버튼 2개 (비밀 산호 뒤에 은닉! 가까이 다가가야 드러남!)
       baseState.switches.forEach((sw, idx) => {
         const sx = sw.tx * TILE_SIZE;
         const sy = sw.ty * TILE_SIZE;
+        const dist = Math.hypot(player.x - sx, player.y - sy);
+        if (sw.hidden && !sw.pressed && dist > 100) return;
+        ctx.save();
+        if (sw.hidden && !sw.pressed && dist > 68) {
+          ctx.globalAlpha = Math.max(0.25, 1 - (dist - 68) / 36);
+        }
         ctx.drawImage(sw.pressed ? sprites.objects.switchOn : sprites.objects.switchOff, sx - 28, sy - 28, 56, 56);
-        drawTag(sx, sy - 42, sw.pressed ? `✅ 스위치 ${idx + 1} ON` : `🔴 스위치 ${idx + 1}`, sw.pressed ? "rgba(22,122,111,0.9)" : "rgba(180,45,65,0.9)");
+        ctx.restore();
+        if (sw.pressed || dist < 86) {
+          drawTag(sx, sy - 42, sw.pressed ? `✅ 숨겨진 버튼 ${idx + 1} ON` : `🔴 숨겨진 버튼 ${idx + 1}`, sw.pressed ? "rgba(22,122,111,0.9)" : "rgba(180,45,65,0.9)");
+        }
       });
 
       baseState.urchins.forEach((u) => {
         const phase = (globalTick + u.offset) % u.period;
-        const active = phase < u.period * 0.5;
+        const active = phase < u.period * 0.42;
         ctx.drawImage(active ? sprites.objects.urchinOn : sprites.objects.urchinOff, u.tx * TILE_SIZE - 28, u.ty * TILE_SIZE - 28, 56, 56);
+      });
+
+      // 업그레이드 함정: 심해 버블 게이저 6기 렌더링!
+      baseState.geysers.forEach((g) => {
+        const ratio = ((globalTick + g.offset) % g.period) / g.period;
+        const gImg =
+          ratio >= 0.8 ? sprites.objects.geyserOn
+          : ratio >= 0.6 ? sprites.objects.geyserWarn
+          : sprites.objects.geyserOff;
+        ctx.drawImage(gImg, g.tx * TILE_SIZE - 30, g.ty * TILE_SIZE - 34, 60, 60);
       });
 
       baseState.clams.forEach((c) => {
@@ -1974,9 +2775,15 @@
 
     const renderables = [];
     getCurrentObjects().forEach((obj) => renderables.push({ type: "object", y: obj.ty * TILE_SIZE + 14, data: obj }));
-    if (!isBase) Maps.ISLAND_NPCS.forEach((npc) => renderables.push({ type: "npc", y: npc.ty * TILE_SIZE, data: npc }));
+    if (!isBase) {
+      Maps.ISLAND_NPCS.forEach((npc) => {
+        if (npc.isAllyRecruiter && ally.joined) return;
+        renderables.push({ type: "npc", y: npc.ty * TILE_SIZE, data: npc });
+      });
+    }
     const enemies = isBase ? baseState.enemies : islandEnemies;
     enemies.forEach((e) => { if (!e.defeated) renderables.push({ type: "enemy", y: e.y, data: e }); });
+    if (ally.joined) renderables.push({ type: "ally", y: ally.y, data: ally });
     renderables.push({ type: "player", y: player.y, data: player });
     renderables.sort((a, b) => a.y - b.y);
 
@@ -2033,29 +2840,17 @@
           ctx.fillStyle = "#e85d75";
           ctx.fillRect(Math.round(e.x - barW / 2), Math.round(e.y - 37), Math.round((e.hp / e.maxHp) * barW), 5);
         }
+      } else if (entry.type === "ally") {
+        drawAllyEntity(false);
       } else {
-        const blink = player.invulnTimer > 0 && Math.floor(player.invulnTimer / 4) % 2 === 0;
-        if (!blink) {
-          const suitKey = player.hasSuit ? "suit" : "base";
-          const spearKey = player.hasSpear ? "spear" : "hand";
-          const spriteKey = `${suitKey}_${spearKey}`;
-          const rFrames = sprites.rabbit[spriteKey][player.dir];
-          const walkFrame = player.isMoving ? Math.floor(player.walkTimer / 7) % rFrames.length : 0;
-          const img = rFrames[walkFrame];
-
-          let scale = 1;
-          let diveOffsetY = 0;
-          if (mode === "diving") {
-            const t = Math.min(1, diveTimer / 65);
-            scale = Math.max(0.25, 1 - t * 0.75);
-            diveOffsetY = t * 28;
-          }
-          drawShadow(player.x, player.y);
-          if (player.dir === "up") drawSpearThrust();
-          const size = Math.round(72 * scale);
-          ctx.drawImage(img, Math.round(player.x - size / 2), Math.round(player.y - size / 2 + diveOffsetY), size, size);
-          if (player.dir !== "up") drawSpearThrust();
+        let scale = 1;
+        let diveOffsetY = 0;
+        if (mode === "diving") {
+          const t = Math.min(1, diveTimer / 55);
+          scale = Math.max(0.25, 1 - t * 0.75);
+          diveOffsetY = t * 28;
         }
+        drawPlayerEntity(scale, diveOffsetY);
       }
     });
 
@@ -2080,6 +2875,17 @@
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
       ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
+    });
+    floatingTexts.forEach((ft) => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      ctx.font = "900 15px 'Malgun Gothic', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#3a2016";
+      ctx.fillText(ft.text, Math.round(ft.x) + 1, Math.round(ft.y) + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      ctx.restore();
     });
     ctx.globalAlpha = 1;
     ctx.restore();
@@ -2122,6 +2928,7 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (mode === "title") renderTitleBackground();
     else if (mode === "intro") renderIntroCutscene();
+    else if (mode === "rhythm") renderDiveRhythm();
     else if (mode === "boss") renderBossArena();
     else if (mode === "ending") renderEndingScene();
     else renderPlayWorld();
@@ -2199,6 +3006,12 @@
     if (mode === "intro") {
       if (code === "Space" || code === "Enter" || code === "KeyZ") advanceIntro();
       else if (code === "Escape") enterIsland(true);
+      return;
+    }
+
+    if (mode === "rhythm") {
+      if (code === "ArrowLeft" || code === "KeyA") handleRhythmInput("L");
+      else if (code === "ArrowRight" || code === "KeyD") handleRhythmInput("R");
       return;
     }
 
@@ -2327,6 +3140,20 @@
   document.getElementById("btnSkipCutscene").addEventListener("click", () => enterIsland(true));
   document.getElementById("btnToggleMinimap").addEventListener("click", () => { showMinimap = !showMinimap; });
   document.getElementById("btnReplayIntro").addEventListener("click", () => startIntro());
+  // 바다 잠수 10초 리듬게임 버튼 바인딩
+  document.getElementById("btnRhythmLeft").addEventListener("click", () => handleRhythmInput("L"));
+  document.getElementById("btnRhythmRight").addEventListener("click", () => handleRhythmInput("R"));
+  document.getElementById("btnRetryRhythm").addEventListener("click", () => startDiveRhythm());
+  document.getElementById("btnCancelRhythm").addEventListener("click", () => {
+    rhythmFailOverlay.classList.add("hidden");
+    player.x = Maps.DIVE_POINT.tx * TILE_SIZE;
+    player.y = (Maps.DIVE_POINT.ty - 1.5) * TILE_SIZE;
+    mode = "island";
+    Audio.playBgm("island");
+    updateHud();
+  });
+  document.getElementById("btnTestRhythm").addEventListener("click", () => startDiveRhythm());
+
   document.getElementById("btnWarpBase").addEventListener("click", () => {
     resetBaseState();
     enterUnderwaterBase(true);
@@ -2338,14 +3165,17 @@
     player.invulnTimer = 45;
     if (lastPlayMode === "boss") {
       enterBossArena(false);
-    } else if (lastPlayMode === "base") {
-      player.x = Maps.BASE_SPAWN.x;
-      player.y = Maps.BASE_SPAWN.y;
-      mode = "base";
     } else {
+      // ★ 인어기지(base)에서 기절하면 평화의 섬으로 귀환!
       player.x = Maps.PLAYER_SPAWN.x;
       player.y = Maps.PLAYER_SPAWN.y;
+      if (ally.joined) {
+        ally.x = player.x - 52;
+        ally.y = player.y;
+        ally.fainted = false;
+      }
       mode = "island";
+      Audio.playBgm("island");
     }
     updateHud();
   });

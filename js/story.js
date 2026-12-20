@@ -61,8 +61,8 @@
     if (mode === "intro") {
       return "인트로 스토리 감상 중… ([Space / Enter / 클릭]으로 다음 장면)";
     }
-    if (mode === "diving") {
-      return "🌊 깊은 바닷속 숨겨진 인어기지로 잠수하는 중…";
+    if (mode === "diving" || mode === "rhythm") {
+      return "🐟 10초 심해 물고기 맞추기! [← / →] 키로 물고기를 맞추세요! (5번 실패 시 섬으로 귀환)";
     }
     if (mode === "boss") {
       if (bossState && bossState.defeated) {
@@ -78,9 +78,9 @@
       const pressed = baseState ? baseState.switches.filter((s) => s.pressed).length : 0;
       if (!baseState || !baseState.gateOpen) {
         if (pressed < 2) {
-          return `🌊 인어기지 함정을 뚫고 좌·우 바닥 스위치 2개를 밟으세요! (현재 ${pressed} / 2)`;
+          return `🌊 확장된 심해 미로에서 반짝이는 비밀 산호 뒤에 숨겨진 버튼 2개를 찾으세요! (현재 ${pressed} / 2)`;
         }
-        return "🔓 스위치 2개 완료! 중앙 [고대 수문] 앞으로 가서 [Space]로 암산 암호를 풀어 수문을 여세요!";
+        return "🔓 숨겨진 버튼 2개 완료! 중앙 [고대 수문] 앞으로 가서 [Space]로 암산 암호를 풀어 수문을 여세요!";
       }
       return "👑 고대 수문이 열렸다! 붉게 빛나는 [대장인어 알현실 포털]로 들어가 대장인어를 만나세요!";
     }
@@ -98,21 +98,23 @@
   }
 
   function getZoneName(mode, x, y, tileSize) {
+    if (mode === "rhythm" || mode === "diving") return "🐟 심해 물고기 맞추기";
     if (mode === "boss") return "👑 대장인어의 알현실";
     if (mode === "ending") return "🌈 피날레";
     if (mode === "base") {
       const tx = x / tileSize;
       const ty = y / tileSize;
       if (ty <= 6.2 && tx >= 13 && tx <= 21) return "👑 대장인어 알현실 입구";
-      if (tx >= 11) return "🏛️ 숨겨진 인어기지 내부";
-      return "🌊 심해 산호초 미로";
+      if (tx >= 10 && tx <= 24) return "🏛️ 숨겨진 인어기지 중앙";
+      return "🌊 확장 심해 미로";
     }
     const tx = x / tileSize;
     const ty = y / tileSize;
-    if (ty >= 16) return "⚓ 남쪽 나무 부두";
-    if (ty >= 11.2) return "🏖️ 남쪽 암초 해변 (인어 출몰!)";
-    if (tx >= 14.5) return "🌴 동쪽 야자수 밀림";
-    if (ty <= 3.0) return "🌸 북쪽 신목 꽃밭";
+    if (ty >= 30) return "⚓ 남쪽 긴 나무 부두";
+    if (ty >= 23.5) return "🏖️ 남쪽 광활한 해변";
+    if (tx >= 40 && ty <= 8.5) return "⛰️ 북동쪽 용감한 원주민 언덕";
+    if (tx >= 23) return "🌴 동쪽 야자수 밀림 미궁";
+    if (ty <= 7.5 && tx <= 20) return "🌸 북서쪽 신목 꽃밭";
     return "🏘️ 원주민 마을 광장";
   }
 

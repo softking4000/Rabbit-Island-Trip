@@ -16,7 +16,8 @@
         <span class="version-tag">COMPLETE · 64-BIT RPG</span>
       </div>
       <div class="hud-stats">
-        <div class="stat-pill" id="hud-hp">❤️ HP <span>5 / 5</span></div>
+        <div class="stat-pill" id="hud-hp">❤️ HP <span>9 / 9</span></div>
+        <div class="stat-pill" id="hud-ally">🌿 동료 <span>미합류</span></div>
         <div class="stat-pill" id="hud-spear">🔱 돌창 <span>미획득</span></div>
         <div class="stat-pill" id="hud-suit">🤿 잠수복 <span>미획득</span></div>
         <div class="stat-pill" id="hud-letter">📜 평화편지 <span>미획득</span></div>
@@ -73,15 +74,15 @@
         </div>
       </div>
 
-      <!-- 4) 초등 3~6학년 암산 암호 퀴즈 모달 (2회 실패 시 퍼즐 초기화!) -->
+      <!-- 4) 초등 5~6학년 암산 암호 퀴즈 모달 (2회 실패 시 퍼즐 초기화!) -->
       <div id="quizModal" class="overlay-screen hidden">
         <div class="quiz-card">
           <div class="quiz-header">
-            <span class="title-sub" id="quizGradeTag">초등 3~6학년 암산 암호</span>
+            <span class="title-sub" id="quizGradeTag">초등 5~6학년 암산 암호</span>
             <h3 id="quizTitle">🔒 숨겨진 보물상자 암호</h3>
             <div class="quiz-attempts" id="quizAttempts">⚠️ 남은 기회: 2 / 2 (2번 틀리면 퍼즐 초기화!)</div>
           </div>
-          <div class="quiz-question" id="quizQuestion">14 × 6 = ?</div>
+          <div class="quiz-question" id="quizQuestion">(24 - 9) × 6 + 15 = ?</div>
           <div class="quiz-choices" id="quizChoices"></div>
           <div class="quiz-input-row">
             <input type="number" id="quizInput" placeholder="직접 숫자 입력" autocomplete="off" />
@@ -137,7 +138,29 @@
         </div>
       </div>
 
-      <!-- 7) 체력 0 (기절) 시 재시작 오버레이 -->
+      <!-- 7) 바다 잠수 10초 심해 물고기 맞추기 리듬게임 조작 바 -->
+      <div id="rhythmControls" class="rhythm-controls hidden">
+        <button id="btnRhythmLeft" class="pixel-btn big rhythm-btn left">🐟 왼 물고기 (← / A)</button>
+        <div class="rhythm-status" id="rhythmStatus">⏱️ 10.0초 · 심해 물고기 맞추기! (실수 0 / 5)</div>
+        <button id="btnRhythmRight" class="pixel-btn big rhythm-btn right">🐟 오 물고기 (→ / D)</button>
+      </div>
+
+      <!-- 8) 리듬게임 실패 시 재도전 오버레이 -->
+      <div id="rhythmFailOverlay" class="overlay-screen hidden">
+        <div class="title-card">
+          <div class="title-sub">DIVE RHYTHM RETRY 🌊</div>
+          <h2 class="title-main">거센 파도에 잠깐 밀려났어요!</h2>
+          <p class="title-desc" id="rhythmFailDesc">
+            리듬에 맞춰 왼(←) · 오(→) 키를 눌러 심해까지 무사히 잠수해 보세요!
+          </p>
+          <div class="title-actions">
+            <button id="btnRetryRhythm" class="pixel-btn big accent">🎵 리듬 잠수 다시 도전!</button>
+            <button id="btnCancelRhythm" class="pixel-btn big">🏝️ 부두로 돌아가기</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 9) 체력 0 (기절) 시 재시작 오버레이 -->
       <div id="gameOverOverlay" class="overlay-screen hidden">
         <div class="title-card">
           <div class="title-sub">OH NO! 💦</div>
@@ -164,8 +187,9 @@
         <div class="quick-buttons">
           <button id="btnToggleMinimap" class="pixel-btn">🗺️ 미니맵 (M)</button>
           <button id="btnReplayIntro" class="pixel-btn">🎬 인트로</button>
-          <button id="btnWarpBase" class="pixel-btn">🌊 챕터2 심해</button>
-          <button id="btnWarpBoss" class="pixel-btn accent">👑 챕터3 대장인어 보스전</button>
+          <button id="btnTestRhythm" class="pixel-btn">🎵 잠수 리듬게임</button>
+          <button id="btnWarpBase" class="pixel-btn">🌊 챕터2 미로</button>
+          <button id="btnWarpBoss" class="pixel-btn accent">👑 챕터3 보스전</button>
         </div>
       </div>
 
