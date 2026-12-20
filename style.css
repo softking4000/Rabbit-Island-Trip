@@ -438,6 +438,48 @@ body {
   font-weight: 700;
 }
 
+/* 전체화면(Fullscreen) 전용 레이아웃 — F11로 취소 가능! */
+.game-shell:fullscreen {
+  max-width: 100vw;
+  width: 100vw;
+  height: 100vh;
+  padding: 12px 20px;
+  background: radial-gradient(circle at top, #283a52 0%, #111824 100%);
+  overflow-y: auto;
+  justify-content: center;
+  align-items: center;
+}
+
+.game-shell:fullscreen .game-header,
+.game-shell:fullscreen .quest-bar {
+  width: min(1160px, 95vw);
+}
+
+.game-shell:fullscreen .stage-wrapper {
+  width: min(1160px, 95vw);
+}
+
+.game-shell:fullscreen .control-panel {
+  display: none;
+}
+
+.ending-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ending-clear-time {
+  background: #3a2016;
+  color: #ffe066;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
 /* 멀티 엔딩 하단 시네마틱 바 */
 .ending-bar {
   position: absolute;

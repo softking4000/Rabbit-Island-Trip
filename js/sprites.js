@@ -1006,6 +1006,95 @@
   }
 
   /**
+   * 히든 최종보스: 「영생의 원주민」 (64x64 월드 스프라이트 · 2프레임)
+   * - 인어고기를 먹고 영생을 얻어 어둠과 황금빛 기운에 각성한 원주민의 본모습!
+   */
+  function createImmortalNativeSprite(frame = 0) {
+    const pc = new PixelCanvas(64, 64);
+    const bob = frame === 1 ? -1 : 0;
+
+    // 불길한 보라빛 오라 실루엣
+    pc.fillEllipse(32, 34 + bob, 22, 23, "#4d1e6e");
+
+    // 주름치마/문어발 하단 (짙은 흑보라)
+    for (let y = 37 + bob; y <= 57; y++) {
+      const t = (y - (37 + bob)) / 20;
+      const hw = 13 + t * 9;
+      for (let x = Math.round(32 - hw); x <= Math.round(32 + hw); x++) {
+        pc.set(x, y, "#3a2742");
+      }
+    }
+    pc.shadeEllipse(32, 54, 20, 5, "#24162b", "#3a2742");
+
+    // 거대 둥근 머리 (깊은 어둠 회보라)
+    pc.fillEllipse(32, 27 + bob, 16, 14, "#4b3554");
+    pc.shadeEllipse(26, 20 + bob, 8, 5, "#6b4f78", "#4b3554");
+
+    // 머리 위 각성한 황금·자주빛 쌍잎 왕관!
+    pc.fillRotatedEllipse(24, 10 + bob, 7, 3.8, 0.55, "#e8b93c");
+    pc.fillRotatedEllipse(40, 10 + bob, 7, 3.8, -0.55, "#e8b93c");
+    pc.fillCircle(32, 11 + bob, 3.5, "#ff3b6b"); // 중앙 인어의 보석(영생의 핵!)
+
+    // 오른손에 쥔 거대 영생의 지팡이
+    pc.drawLine(52, 14 + bob, 52, 56 + bob, "#6b3e1a", 3);
+    pc.fillCircle(52, 12 + bob, 5, "#ff3b6b");
+    pc.fillCircle(52, 12 + bob, 2.5, "#ffe066");
+
+    pc.applyThickOutline("#1c0d24", 2.0);
+
+    // 빛나는 붉은 각성 눈동자 + 뺨의 보라빛 빗금 3줄!
+    pc.fillCircle(25, 28 + bob, 2.5, "#ff2a55");
+    pc.fillCircle(39, 28 + bob, 2.5, "#ff2a55");
+    pc.set(24, 27 + bob, "#ffffff");
+    pc.set(38, 27 + bob, "#ffffff");
+
+    [-2, 0, 2].forEach((off) => {
+      pc.drawLine(20 + off - 1, 33 + bob, 20 + off + 1, 31 + bob, "#c88cff", 1);
+      pc.drawLine(44 + off - 1, 33 + bob, 44 + off + 1, 31 + bob, "#c88cff", 1);
+    });
+
+    // 주름치마 황금 문양
+    [-12, -6, 0, 6, 12].forEach((ox) => {
+      pc.drawLine(32 + ox * 0.85, 49, 32 + ox, 56, "#e8b93c", 1);
+    });
+    return pc.toCanvas();
+  }
+
+  /** 히든 최종보스 「영생의 원주민」 96x96 고해상도 도트 포트레이트 */
+  function createImmortalPortrait() {
+    const pc = new PixelCanvas(96, 96);
+    for (let y = 0; y < 96; y++) {
+      pc.fillRect(0, y, 96, 1, y < 48 ? "#2b133d" : "#180a24");
+    }
+    // 배경 마법 오라 원
+    pc.fillCircle(48, 48, 38, "#451c63");
+    const fg = new PixelCanvas(96, 96);
+    fg.fillEllipse(48, 84, 28, 20, "#3a2742");
+    fg.fillEllipse(48, 50, 26, 23, "#4b3554");
+    fg.shadeEllipse(38, 38, 12, 8, "#6f537d", "#4b3554");
+    // 황금 쌍잎 왕관 + 영생의 붉은 보석
+    fg.fillRotatedEllipse(34, 22, 12, 6, 0.5, "#f0c14b");
+    fg.fillRotatedEllipse(62, 22, 12, 6, -0.5, "#f0c14b");
+    fg.fillCircle(48, 24, 6, "#ff2a55");
+    fg.fillCircle(46, 22, 2, "#ffe680");
+    fg.applyThickOutline("#160820", 2.4);
+
+    // 붉게 번뜩이는 눈 + 기분 나쁜 미소
+    fg.fillEllipse(37, 50, 4.5, 4.5, "#ff2a55");
+    fg.fillEllipse(59, 50, 4.5, 4.5, "#ff2a55");
+    fg.fillCircle(35, 48, 1.5, "#ffffff");
+    fg.fillCircle(57, 48, 1.5, "#ffffff");
+    fg.drawArc(48, 57, 9, 5, 0.2, Math.PI - 0.2, "#ffe066");
+
+    [-4, 0, 4].forEach((off) => {
+      fg.drawLine(27 + off - 1, 59, 27 + off + 2, 56, "#d49eff", 1);
+      fg.drawLine(69 + off - 1, 59, 69 + off + 2, 56, "#d49eff", 1);
+    });
+    pc.blit(fg);
+    return pc.toCanvas();
+  }
+
+  /**
    * --------------------------------------------------------------------------
    * 7. 지형 타일 (섬 + 심해 & 인어기지)
    * --------------------------------------------------------------------------
@@ -1140,6 +1229,8 @@
       nativeTwoLeaf: [createNativeSprite(0, 1), createNativeSprite(1, 1)],
       mermaid: [createMermaidSprite(0), createMermaidSprite(1)],
       bossMermaid: [createBossMermaidSprite(0), createBossMermaidSprite(1)],
+      immortalNative: [createImmortalNativeSprite(0), createImmortalNativeSprite(1)],
+      immortalPortrait: createImmortalPortrait(),
       bossPortrait: {
         smug: createBossPortrait("smug"),
         angry: createBossPortrait("angry"),
