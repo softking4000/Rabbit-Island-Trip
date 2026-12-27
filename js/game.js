@@ -77,7 +77,6 @@
   const btnTouchReset = document.getElementById("btnTouchReset");
   const questText = document.getElementById("questText");
   const zoneBadge = document.getElementById("zoneBadge");
-  const spriteGallery = document.getElementById("spriteGallery");
 
   const Audio = window.RetroAudio;
   const sprites = window.PixelSprites.buildAllSprites();
@@ -1128,8 +1127,11 @@
 
   function damagePlayer(fromX, fromY, dmg = 1) {
     if (player.invulnTimer > 0 || mode === "gameover" || mode === "ending") return;
-    // 히든보스 「영생의 원주민」전에서는 모든 피격 데미지가 정확히 0.5 고정!
-    const actualDmg = mode === "boss" && bossState.bossKind === "immortal" ? 0.5 : dmg;
+    // 히든보스 「영생의 원주민」전: 1페이즈 피격 데미지 0.5 -> 2페이즈 이상 각성 시 공격력 1로 상승!
+    const actualDmg =
+      mode === "boss" && bossState.bossKind === "immortal"
+        ? bossState.phase >= 2 ? 1 : 0.5
+        : dmg;
     Audio.playSfx("hurt");
     player.hp = Math.max(0, +(player.hp - actualDmg).toFixed(1));
     player.invulnTimer = 38;
@@ -1378,6 +1380,10 @@
       bossState.phase = 2;
       spawnParticles(bossState.x, bossState.y, "#ff5c70", 28, 5.0);
       Audio.playSfx("switch");
+      if (bossState.bossKind === "immortal") {
+        spawnFloatingText(bossState.x, bossState.y - 68, "⚡ 2페이즈! 공격력 1 상승!", "#ff6b8b");
+        updateHud();
+      }
     } else if (bossState.hp <= p3Thresh && bossState.phase === 2) {
       bossState.phase = 3;
       spawnParticles(bossState.x, bossState.y, "#ff2a55", 36, 5.6);
@@ -2896,7 +2902,7 @@
 
     const bossTitle =
       bossState.bossKind === "immortal"
-        ? `👁️ 영생의 원주민 (${bossState.phase}페이즈 · 피해 0.5)`
+        ? `👁️ 영생의 원주민 (${bossState.phase}페이즈 · 피해 ${bossState.phase >= 2 ? 1 : 0.5})`
         : bossState.bossKind === "prime"
         ? `🔥 전성기 대장인어 (${bossState.phase}페이즈)`
         : bossState.phase === 3
@@ -3447,50 +3453,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // 9. 하단 64비트 도트 도감
-  // --------------------------------------------------------------------------
-  function buildSpriteGallery() {
-    const entries = [
-      { label: "토끼 (기본)", canvas: sprites.rabbit.base_hand.down[0], desc: "이미지 레퍼런스 반영! 연노랑 2등신 체형, 귀 뿌리 노란 꽃 화관, 연두 풀치마, 중앙 오밀조밀 눈·입과 분홍 홍조 빗금!" },
-      { label: "토끼 (잠수복)", canvas: sprites.rabbit.suit_hand.down[0], desc: "숨겨진 암산 상자에서 검은 잠수복을 찾아 입은 모습! 바닷속 인어기지로 잠수할 수 있어요." },
-      { label: "원주민(외잎)", canvas: sprites.native[0], desc: "이미지 레퍼런스 반영! 웜그레이 2등신 + 외잎 + 문어발/주름치마 하단 + 눈코입 생략 & 양 뺨 3줄 빗금!" },
-      { label: "원주민(쌍잎)", canvas: sprites.nativeTwoLeaf[0], desc: "머리 위에 나뭇잎 2개가 나란히 달린 쌍잎 원주민 촌장님이에요!" },
-      { label: "인어 (SD)", canvas: sprites.mermaid[0], desc: "이미지 레퍼런스 반영! 새하얀 Blob 상체 + 정수리 붉은 포인트 + 코랄레드 비늘 꼬리 + 점 눈 & 세로로 벌린 입!" },
-      { label: "대장인어", canvas: sprites.bossMermaid[0], desc: "이미지 레퍼런스 반영! 흑갈색 만두 머리 + 붉은 리본 + 붉은 홍채 고양이 눈 + 처진 눈썹 + 수염 + ω 입 + 나무 숟가락 + 코랄레드 꼬리!" },
-      { label: "돌창", canvas: sprites.items.spear, desc: "동쪽 밀림 깊숙한 암호 보물상자에 숨겨진 나무막대+돌 창!" },
-      { label: "잠수복", canvas: sprites.items.suit, desc: "남서쪽 해변 암초 틈새 암호 보물상자에 숨겨진 검은 잠수복!" },
-    ];
-
-    spriteGallery.innerHTML = "";
-    entries.forEach((entry) => {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "gallery-card";
-
-      const thumb = document.createElement("canvas");
-      thumb.width = 64;
-      thumb.height = 64;
-      const tCtx = thumb.getContext("2d");
-      tCtx.imageSmoothingEnabled = false;
-      tCtx.drawImage(entry.canvas, 0, 0, 64, 64);
-
-      const label = document.createElement("span");
-      label.textContent = entry.label;
-      card.appendChild(thumb);
-      card.appendChild(label);
-
-      card.addEventListener("click", () => {
-        if (mode === "title" || mode === "intro" || mode === "ending" || quizState.active || bossState.choiceOpened) return;
-        const preview = entry.label === "대장인어" ? sprites.bossPortrait.smug : entry.canvas;
-        openDialogue(`도감 · ${entry.label}`, [entry.desc], preview);
-      });
-
-      spriteGallery.appendChild(card);
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // 10. 키보드 및 버튼 이벤트 바인딩
+  // 9. 키보드 및 버튼 이벤트 바인딩
   // --------------------------------------------------------------------------
   window.addEventListener("keydown", (e) => {
     Audio.unlock();
@@ -3806,8 +3769,6 @@
     if (mode === "hidden_intro") enterBossArena(true, "immortal");
     else enterIsland(true);
   });
-  document.getElementById("btnToggleMinimap").addEventListener("click", () => { showMinimap = !showMinimap; });
-  document.getElementById("btnReplayIntro").addEventListener("click", () => startIntro());
   // 바다 잠수 10초 리듬게임 버튼 바인딩 (모바일 지연 없는 pointerdown 즉시 반응!)
   document.getElementById("btnRhythmLeft").addEventListener("pointerdown", (e) => {
     e.preventDefault();
@@ -3828,22 +3789,6 @@
     Audio.playBgm("island");
     updateHud();
   });
-  document.getElementById("btnTestRhythm").addEventListener("click", () => startDiveRhythm());
-
-  document.getElementById("btnWarpBase").addEventListener("click", () => {
-    resetBaseState();
-    enterUnderwaterBase(true);
-  });
-  document.getElementById("btnWarpBoss").addEventListener("click", () => enterBossArena(true, "normal"));
-  const btnTestHidden = document.getElementById("btnTestHidden");
-  if (btnTestHidden) {
-    btnTestHidden.addEventListener("click", () => {
-      player.hasSpear = true;
-      player.hasSuit = true;
-      ally.joined = true;
-      enterBossArena(true, "prime");
-    });
-  }
   document.getElementById("btnRespawn").addEventListener("click", () => {
     gameOverOverlay.classList.add("hidden");
     player.hp = player.maxHp;
@@ -3884,11 +3829,7 @@
     requestAnimationFrame(loop);
   }
 
-  buildSpriteGallery();
-  window.PixelSprites.loadExternalSpriteSheets(sprites, () => {
-    // 대표님 스프라이트 시트(assets/sprites/*.png) 로드 완료 시 하단 도감도 즉시 최신화!
-    buildSpriteGallery();
-  });
+  window.PixelSprites.loadExternalSpriteSheets(sprites);
   updateHud();
   loop();
 })();

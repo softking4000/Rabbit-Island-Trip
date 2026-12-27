@@ -99,7 +99,8 @@
     }
     if (mode === "boss") {
       if (bossState && bossState.bossKind === "immortal") {
-        return "👁️ 히든 최종보스 [영생의 원주민 (HP 200)]과 결전 중! (3분 30초 제한 · 피격 0.5 고정!)";
+        const dmgTxt = bossState.phase >= 2 ? "피격 1 강화!" : "피격 0.5!";
+        return `👁️ 히든 최종보스 [영생의 원주민 (HP 200)]과 결전 중! (3분 30초 제한 · ${dmgTxt})`;
       }
       if (bossState && bossState.bossKind === "prime") {
         return "🔥 [가짜 편지와 진실] 전성기 대장인어(HP 100)와 진검승부! (3분 30초 제한)";
