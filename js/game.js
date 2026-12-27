@@ -3823,13 +3823,43 @@
     updateHud();
   });
 
-  function loop() {
-    update();
+  // --------------------------------------------------------------------------
+  // 10. 고정 60FPS 게임 루프 (120Hz/144Hz 고주사율·빠른 기기에서도 속도 완벽 고정!)
+  // --------------------------------------------------------------------------
+  const FIXED_STEP_MS = 1000 / 60; // 현실 시간 1초당 정확히 60번만 게임 로직 실행 (약 16.667ms)
+  let lastFrameTime = null;
+  let accumulator = 0;
+
+  // 다른 탭에 갔다가 돌아왔을 때 시간 누적 폭발 방지
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      lastFrameTime = null;
+      accumulator = 0;
+    }
+  });
+
+  function loop(now) {
+    if (lastFrameTime === null) {
+      lastFrameTime = now;
+    }
+    // 최대 100ms 상한으로 순간이동 방지
+    const deltaMs = Math.min(100, Math.max(0, now - lastFrameTime));
+    lastFrameTime = now;
+    accumulator += deltaMs;
+
+    // 기기 주사율·속도와 무관하게 1초 = 정확히 60틱 고정!
+    let steps = 0;
+    while (accumulator >= FIXED_STEP_MS && steps < 5) {
+      update();
+      accumulator -= FIXED_STEP_MS;
+      steps += 1;
+    }
+
     render();
     requestAnimationFrame(loop);
   }
 
   window.PixelSprites.loadExternalSpriteSheets(sprites);
   updateHud();
-  loop();
+  requestAnimationFrame(loop);
 })();
