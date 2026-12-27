@@ -148,16 +148,17 @@
     if (mode === "base") {
       const tx = x / tileSize;
       const ty = y / tileSize;
-      if (ty <= 4.5 && tx >= 6 && tx <= 12) return "👑 대장인어 알현실 입구";
-      return "🏛️ 심해 인어기지 미로";
+      if (ty <= 6.2 && tx >= 13 && tx <= 21) return "👑 대장인어 알현실 입구";
+      if (tx >= 10 && tx <= 24) return "🏛️ 숨겨진 인어기지 중앙";
+      return "🌊 확장 심해 미로";
     }
     const tx = x / tileSize;
     const ty = y / tileSize;
-    if (ty >= 14.2) return "⚓ 남쪽 나무 부두";
-    if (ty >= 10.8) return "🏖️ 남쪽 해변";
-    if (tx >= 19.5 && ty <= 5.0) return "⛰️ 북동쪽 용감한 원주민 언덕";
-    if (tx >= 14.0) return "🌴 동쪽 야자수 밀림";
-    if (ty <= 3.5 && tx <= 11.0) return "🌸 북서쪽 신목 꽃밭";
+    if (ty >= 30) return "⚓ 남쪽 긴 나무 부두";
+    if (ty >= 23.5) return "🏖️ 남쪽 광활한 해변";
+    if (tx >= 40 && ty <= 8.5) return "⛰️ 북동쪽 용감한 원주민 언덕";
+    if (tx >= 23) return "🌴 동쪽 야자수 밀림 미궁";
+    if (ty <= 7.5 && tx <= 20) return "🌸 북서쪽 신목 꽃밭";
     return "🏘️ 원주민 마을 광장";
   }
 

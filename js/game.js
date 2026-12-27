@@ -66,8 +66,15 @@
   const hudSuit = document.getElementById("hud-suit");
   const hudLetter = document.getElementById("hud-letter");
   const btnMute = document.getElementById("btnMute");
+  const btnToggleTouch = document.getElementById("btnToggleTouch");
   const btnFullscreen = document.getElementById("btnFullscreen");
   const gameShell = document.querySelector(".game-shell");
+  const mobileControls = document.getElementById("mobileControls");
+  const touchStickZone = document.getElementById("touchStickZone");
+  const touchStickKnob = document.getElementById("touchStickKnob");
+  const btnTouchAction = document.getElementById("btnTouchAction");
+  const btnTouchMap = document.getElementById("btnTouchMap");
+  const btnTouchReset = document.getElementById("btnTouchReset");
   const questText = document.getElementById("questText");
   const zoneBadge = document.getElementById("zoneBadge");
   const spriteGallery = document.getElementById("spriteGallery");
@@ -174,22 +181,26 @@
     laneFlashR: 0,
   };
 
-  // 챕터 3 (보스전 아레나 — 0.5배 축소 1024x640 · 투척물 엄폐벽 4개 · 3분 30초 제한!)
-  const ARENA_MARGIN = 64;
-  const BOSS_ARENA_W = 1024;
-  const BOSS_ARENA_H = 640;
+  // 챕터 3 (보스전 아레나 — 1배 크기 1600x1024 복원 · 투척물 엄폐벽 8개 · 3분 30초 제한!)
+  const ARENA_MARGIN = 68;
+  const BOSS_ARENA_W = 1600;
+  const BOSS_ARENA_H = 1024;
   const BOSS_TIME_LIMIT = 210 * 60; // 3분 30초 = 210초 @ 60fps
   const BOSS_WALLS = [
-    { x: 180, y: 170, w: 128, h: 48 },
-    { x: 716, y: 170, w: 128, h: 48 },
-    { x: 180, y: 422, w: 128, h: 48 },
-    { x: 716, y: 422, w: 128, h: 48 },
+    { x: 256, y: 256, w: 192, h: 64 },
+    { x: 1152, y: 256, w: 192, h: 64 },
+    { x: 256, y: 704, w: 192, h: 64 },
+    { x: 1152, y: 704, w: 192, h: 64 },
+    { x: 512, y: 448, w: 64, h: 160 },
+    { x: 1024, y: 448, w: 64, h: 160 },
+    { x: 736, y: 148, w: 128, h: 52 },
+    { x: 736, y: 824, w: 128, h: 52 },
   ];
 
   let bossState = {
     bossKind: "normal", // "normal" (HP 60) | "prime" (전성기 인어 HP 100) | "immortal" (영생의 원주민 HP 200)
-    x: 512,
-    y: 200,
+    x: 800,
+    y: 340,
     hp: 60,
     maxHp: 60,
     phase: 1,
@@ -200,8 +211,8 @@
     spiralAngle: 0,
     dashVx: 0,
     dashVy: 0,
-    targetX: 512,
-    targetY: 460,
+    targetX: 800,
+    targetY: 760,
     hurtTimer: 0,
     defeated: false,
     defeatTimer: 0,
@@ -242,6 +253,13 @@
   };
 
   const keys = {};
+  // 모바일 가상 조이스틱 상태 (8방향 부드러운 이동 지원)
+  const touchMove = {
+    active: false,
+    dx: 0,
+    dy: 0,
+    pointerId: null,
+  };
 
   function initDeepBubbles() {
     baseState.bubbles = [];
@@ -291,6 +309,7 @@
   }
 
   function hideAllOverlays() {
+    if (Audio && Audio.stopVoice) Audio.stopVoice();
     titleOverlay.classList.add("hidden");
     cutsceneOverlay.classList.add("hidden");
     dialogueBox.classList.add("hidden");
@@ -351,8 +370,8 @@
     const maxHp = kind === "immortal" ? 200 : kind === "prime" ? 100 : 60;
     bossState = {
       bossKind: kind,
-      x: 512,
-      y: 200,
+      x: 800,
+      y: 340,
       hp: maxHp,
       maxHp,
       phase: 1,
@@ -363,8 +382,8 @@
       spiralAngle: 0,
       dashVx: 0,
       dashVy: 0,
-      targetX: 512,
-      targetY: 460,
+      targetX: 800,
+      targetY: 760,
       hurtTimer: 0,
       defeated: false,
       defeatTimer: 0,
@@ -392,7 +411,7 @@
     const scene = HIDDEN_INTRO_SCENES[idx];
     cutsceneBadge.textContent = scene.badge;
     cutsceneText.textContent = scene.text;
-    Audio.playSfx("talk");
+    Audio.speakDialogue(idx === 1 ? "영생의 원주민" : "진실의 나레이션", scene.text);
   }
 
   function advanceHiddenIntro() {
@@ -419,7 +438,7 @@
     const scene = INTRO_SCENES[idx];
     cutsceneBadge.textContent = scene.badge;
     cutsceneText.textContent = scene.text;
-    Audio.playSfx("talk");
+    Audio.speakDialogue("스토리 나레이션", scene.text);
   }
 
   function advanceIntro() {
@@ -764,7 +783,7 @@
         "심해 인어기지 입구",
         [
           "🌊 뽀글뽀글… 물고기 리듬 잠수 성공! 드디어 확장된 [심해 인어기지 미로]에 도착했다!",
-          "반짝이는 비밀 산호 뒤에 숨겨진 버튼 2개를 찾고 고대 수문을 열자! (기절하면 섬으로 돌아가니 주의!)",
+          "반짝이는 비밀 산호 뒤에 숨겨진 버튼 2개를 찾고 고대 수문을 열자! (기절해도 인어기지 입구에서 바로 다시 시작할 수 있어!)",
         ],
         sprites.rabbit.suit_spear.down[0]
       );
@@ -783,8 +802,8 @@
     player.hasSpear = true;
     player.hasSuit = true;
     player.hp = player.maxHp;
-    player.x = 512;
-    player.y = 480;
+    player.x = 800;
+    player.y = 800;
     player.dir = "up";
     player.invulnTimer = 30;
     player.knockX = 0;
@@ -795,8 +814,8 @@
       ally.fainted = false;
       ally.invulnTimer = 30;
       ally.attackCooldown = 25;
-      ally.x = 445;
-      ally.y = 480;
+      ally.x = 730;
+      ally.y = 800;
     }
 
     camera.x = Math.max(0, Math.min(BOSS_ARENA_W - canvas.width, player.x - canvas.width / 2));
@@ -883,6 +902,7 @@
     btnEndingNext.classList.toggle("hidden", isLast);
     btnEndingReplayBoss.classList.toggle("hidden", !isLast);
     btnEndingRestart.classList.toggle("hidden", !isLast);
+    Audio.speakDialogue(data.title, data.lines[endingState.lineIndex]);
   }
 
   function openDialogue(name, lines, portraitSource, onClose = null) {
@@ -896,7 +916,7 @@
     dialogueText.textContent = dialogue.lines[0];
     renderPortrait(portraitSource);
     dialogueBox.classList.remove("hidden");
-    Audio.playSfx("talk");
+    Audio.speakDialogue(name, dialogue.lines[0]);
   }
 
   function advanceDialogue() {
@@ -904,12 +924,13 @@
     if (dialogue.index >= dialogue.lines.length) {
       dialogue.active = false;
       dialogueBox.classList.add("hidden");
+      Audio.stopVoice();
       const cb = dialogue.onClose;
       dialogue.onClose = null;
       if (cb) cb();
     } else {
       dialogueText.textContent = dialogue.lines[dialogue.index];
-      Audio.playSfx("talk");
+      Audio.speakDialogue(dialogue.name, dialogue.lines[dialogue.index]);
     }
   }
 
@@ -1128,7 +1149,7 @@
         lastPlayMode === "boss"
           ? "석벽 뒤에 숨어 투척물을 피하고 반격해 보세요! 보스전을 다시 시작합니다!"
           : lastPlayMode === "base"
-          ? "인어기지에서 기절해 평화의 섬 마을 광장으로 돌아갑니다! 다시 준비해서 도전해 보세요!"
+          ? "인어기지 입구에서 체력을 모두 회복하고 다시 도전합니다!"
           : "원주민들이 토끼를 마을 광장으로 옮겨 정성껏 치료해 주었어요!";
       gameOverOverlay.classList.remove("hidden");
     }
@@ -1782,14 +1803,14 @@
       }
     }
 
-    // 회복용 해초 주먹밥 스폰 (벽과 겹치지 않는 빈 공간에 스폰!)
+    // 회복용 해초 주먹밥 스폰 (1600x1024 아레나에서 벽과 겹치지 않는 빈 공간에 스폰!)
     if (!bossState.onigiri) {
       bossState.onigiriSpawnTimer -= 1;
       if (bossState.onigiriSpawnTimer <= 0) {
         for (let tries = 0; tries < 20; tries++) {
-          const ox = 110 + Math.random() * (BOSS_ARENA_W - 220);
-          const oy = 120 + Math.random() * (BOSS_ARENA_H - 240);
-          if (!hitsBossWall(ox, oy, 30)) {
+          const ox = 160 + Math.random() * (BOSS_ARENA_W - 320);
+          const oy = 180 + Math.random() * (BOSS_ARENA_H - 360);
+          if (!hitsBossWall(ox, oy, 32)) {
             bossState.onigiri = { x: ox, y: oy };
             break;
           }
@@ -1813,12 +1834,12 @@
       : (ph === 3 ? 48 : ph === 2 ? 58 : 68);
 
     if (bossState.action === "idle") {
-      // 아레나(1024x640) 안에서 토끼 주변으로 부드럽게 유영
+      // 1배 넓은 아레나(1600x1024) 안에서 토끼 주변으로 부드럽게 유영
       const ang = globalTick * (isImmortal ? 0.032 : isPrime ? 0.026 : 0.02 + ph * 0.004);
-      const orbitX = isImmortal ? 210 : 220;
-      const orbitY = isImmortal ? 155 : 170;
-      const tx = Math.max(120, Math.min(BOSS_ARENA_W - 120, player.x + Math.cos(ang) * orbitX));
-      const ty = Math.max(120, Math.min(BOSS_ARENA_H - 120, player.y + Math.sin(ang) * orbitY));
+      const orbitX = isImmortal ? 250 : 260;
+      const orbitY = isImmortal ? 200 : 220;
+      const tx = Math.max(200, Math.min(BOSS_ARENA_W - 200, player.x + Math.cos(ang) * orbitX));
+      const ty = Math.max(200, Math.min(BOSS_ARENA_H - 200, player.y + Math.sin(ang) * orbitY));
       const moveLerp = isImmortal ? 0.042 : isPrime ? 0.035 : 0.028;
       const nx = bossState.x + (tx - bossState.x) * moveLerp;
       const ny = bossState.y + (ty - bossState.y) * moveLerp;
@@ -2339,6 +2360,17 @@
     if (keys["ArrowDown"] || keys["KeyS"]) { dy += 1; player.dir = "down"; }
     if (keys["ArrowLeft"] || keys["KeyA"]) { dx -= 1; player.dir = "left"; }
     if (keys["ArrowRight"] || keys["KeyD"]) { dx += 1; player.dir = "right"; }
+
+    // 모바일 가상 조이스틱 입력 합산!
+    if (touchMove.active && (Math.abs(touchMove.dx) > 0.15 || Math.abs(touchMove.dy) > 0.15)) {
+      dx += touchMove.dx;
+      dy += touchMove.dy;
+      if (Math.abs(touchMove.dx) > Math.abs(touchMove.dy)) {
+        player.dir = touchMove.dx > 0 ? "right" : "left";
+      } else {
+        player.dir = touchMove.dy > 0 ? "down" : "up";
+      }
+    }
 
     if (dx !== 0 || dy !== 0) {
       const len = Math.hypot(dx, dy);
@@ -3547,6 +3579,129 @@
     else if (mode === "hidden_intro") advanceHiddenIntro();
   });
 
+  // 대화창을 직접 터치/클릭해도 다음 대사로 진행! (모바일 쾌적 조작)
+  dialogueBox.addEventListener("click", () => {
+    Audio.unlock();
+    if (dialogue.active) advanceDialogue();
+  });
+
+  // ★ 모바일 가상 터치 컨트롤러 (8방향 조이스틱 + 공격/대화·지도·복귀 버튼 + 리듬게임 즉각 탭!)
+  if (btnToggleTouch && mobileControls) {
+    btnToggleTouch.addEventListener("click", () => {
+      Audio.unlock();
+      const isVisible = window.getComputedStyle(mobileControls).display !== "none";
+      if (isVisible) {
+        mobileControls.classList.remove("force-show");
+        mobileControls.classList.add("force-hide");
+      } else {
+        mobileControls.classList.remove("force-hide");
+        mobileControls.classList.add("force-show");
+      }
+    });
+  }
+
+  if (touchStickZone && touchStickKnob) {
+    const maxRadius = 38;
+    const updateStickFromEvent = (e) => {
+      const rect = touchStickZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const rawX = e.clientX - cx;
+      const rawY = e.clientY - cy;
+      const dist = Math.hypot(rawX, rawY);
+      const clamped = Math.min(maxRadius, dist);
+      const ang = Math.atan2(rawY, rawX);
+      const kx = dist > 2 ? Math.cos(ang) * clamped : 0;
+      const ky = dist > 2 ? Math.sin(ang) * clamped : 0;
+      touchStickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
+      touchMove.dx = clamped > 7 ? Math.cos(ang) : 0;
+      touchMove.dy = clamped > 7 ? Math.sin(ang) : 0;
+    };
+
+    const resetStick = () => {
+      touchMove.active = false;
+      touchMove.dx = 0;
+      touchMove.dy = 0;
+      touchMove.pointerId = null;
+      touchStickKnob.style.transform = "translate(0px, 0px)";
+    };
+
+    touchStickZone.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      Audio.unlock();
+      touchMove.active = true;
+      touchMove.pointerId = e.pointerId;
+      if (touchStickZone.setPointerCapture) {
+        try { touchStickZone.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      updateStickFromEvent(e);
+    });
+    touchStickZone.addEventListener("pointermove", (e) => {
+      if (!touchMove.active || e.pointerId !== touchMove.pointerId) return;
+      e.preventDefault();
+      updateStickFromEvent(e);
+    });
+    touchStickZone.addEventListener("pointerup", (e) => {
+      if (e.pointerId === touchMove.pointerId) resetStick();
+    });
+    touchStickZone.addEventListener("pointercancel", resetStick);
+  }
+
+  if (btnTouchAction) {
+    btnTouchAction.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      Audio.unlock();
+      btnTouchAction.classList.add("pressed");
+      if (mode === "intro") advanceIntro();
+      else if (mode === "hidden_intro") advanceHiddenIntro();
+      else if (mode === "ending") {
+        const data = ENDINGS[endingState.type];
+        if (endingState.lineIndex < data.lines.length - 1) {
+          endingState.lineIndex += 1;
+          renderEndingCard();
+        }
+      } else if (mode === "island" || mode === "base" || mode === "boss") {
+        handlePlayAction();
+      }
+    });
+    const releaseAction = () => btnTouchAction.classList.remove("pressed");
+    btnTouchAction.addEventListener("pointerup", releaseAction);
+    btnTouchAction.addEventListener("pointercancel", releaseAction);
+    btnTouchAction.addEventListener("pointerleave", releaseAction);
+  }
+
+  if (btnTouchMap) {
+    btnTouchMap.addEventListener("click", () => {
+      Audio.unlock();
+      showMinimap = !showMinimap;
+    });
+  }
+
+  if (btnTouchReset) {
+    btnTouchReset.addEventListener("click", () => {
+      Audio.unlock();
+      if (dialogue.active || quizState.active) return;
+      if (mode === "base") {
+        player.x = Maps.BASE_SPAWN.x;
+        player.y = Maps.BASE_SPAWN.y;
+      } else if (mode === "island") {
+        player.x = Maps.PLAYER_SPAWN.x;
+        player.y = Maps.PLAYER_SPAWN.y;
+      }
+    });
+  }
+
+  // 리듬게임 캔버스 직접 좌/우 터치 지원 (스마트폰에서 엄청 편함!)
+  canvas.addEventListener("pointerdown", (e) => {
+    Audio.unlock();
+    if (mode === "rhythm" && rhythmState.active) {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const relX = e.clientX - rect.left;
+      handleRhythmInput(relX < rect.width / 2 ? "L" : "R");
+    }
+  });
+
   // ★ 전체화면 전환 버튼 & 상태 동기화 (F11 키로 전체화면 취소 지원!)
   function syncFullscreenButton() {
     if (!btnFullscreen) return;
@@ -3653,9 +3808,17 @@
   });
   document.getElementById("btnToggleMinimap").addEventListener("click", () => { showMinimap = !showMinimap; });
   document.getElementById("btnReplayIntro").addEventListener("click", () => startIntro());
-  // 바다 잠수 10초 리듬게임 버튼 바인딩
-  document.getElementById("btnRhythmLeft").addEventListener("click", () => handleRhythmInput("L"));
-  document.getElementById("btnRhythmRight").addEventListener("click", () => handleRhythmInput("R"));
+  // 바다 잠수 10초 리듬게임 버튼 바인딩 (모바일 지연 없는 pointerdown 즉시 반응!)
+  document.getElementById("btnRhythmLeft").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    Audio.unlock();
+    handleRhythmInput("L");
+  });
+  document.getElementById("btnRhythmRight").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    Audio.unlock();
+    handleRhythmInput("R");
+  });
   document.getElementById("btnRetryRhythm").addEventListener("click", () => startDiveRhythm());
   document.getElementById("btnCancelRhythm").addEventListener("click", () => {
     rhythmFailOverlay.classList.add("hidden");
@@ -3687,8 +3850,21 @@
     player.invulnTimer = 45;
     if (lastPlayMode === "boss") {
       enterBossArena(false, bossState.bossKind);
+    } else if (lastPlayMode === "base") {
+      // ★ 인어기지(base)에서 죽으면 섬이 아니라 인어기지 입구에서 바로 부활! (물고기 리듬 실패 시에만 섬으로!)
+      player.x = Maps.BASE_SPAWN.x;
+      player.y = Maps.BASE_SPAWN.y;
+      baseState.bullets = [];
+      if (ally.joined) {
+        ally.x = player.x - 42;
+        ally.y = player.y;
+        ally.fainted = false;
+      }
+      camera.x = 0;
+      camera.y = Maps.BASE_GRID.length * TILE_SIZE - canvas.height;
+      mode = "base";
+      Audio.playBgm("base");
     } else {
-      // ★ 인어기지(base)에서 기절하면 평화의 섬으로 귀환!
       player.x = Maps.PLAYER_SPAWN.x;
       player.y = Maps.PLAYER_SPAWN.y;
       if (ally.joined) {

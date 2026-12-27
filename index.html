@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>토끼의 바다 대모험 - 64비트 도트 RPG</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -21,7 +21,8 @@
         <div class="stat-pill" id="hud-spear">🔱 돌창 <span>미획득</span></div>
         <div class="stat-pill" id="hud-suit">🤿 잠수복 <span>미획득</span></div>
         <div class="stat-pill" id="hud-letter">📜 평화편지 <span>미획득</span></div>
-        <button id="btnMute" class="pixel-btn small" title="배경음악/효과음 켜기·끄기">🔊 소리 ON</button>
+        <button id="btnMute" class="pixel-btn small" title="배경음악·효과음·캐릭터 음성 켜기/끄기">🔊 소리 ON</button>
+        <button id="btnToggleTouch" class="pixel-btn small" title="모바일 터치패드 표시/숨기기">📱 터치패드</button>
         <button id="btnFullscreen" class="pixel-btn small accent" title="전체화면 전환 (F11로 취소)">🖥️ 전체화면</button>
       </div>
     </header>
@@ -71,7 +72,7 @@
         <div class="dialogue-content">
           <div class="dialogue-name" id="dialogueName">원주민</div>
           <p class="dialogue-text" id="dialogueText"></p>
-          <div class="dialogue-hint">[Space / Enter] 다음</div>
+          <div class="dialogue-hint">[Space / Enter / 터치] 다음</div>
         </div>
       </div>
 
@@ -178,6 +179,29 @@
         </div>
       </div>
     </main>
+
+    <!-- 모바일 전용 가상 터치 컨트롤러 (스마트폰/태블릿 자동 표시 · PC에서도 토글 가능!) -->
+    <section id="mobileControls" class="mobile-controls" aria-label="모바일 터치 컨트롤러">
+      <div class="touch-left">
+        <div id="touchStickZone" class="touch-stick-zone">
+          <div class="stick-arrow up">▲</div>
+          <div class="stick-arrow down">▼</div>
+          <div class="stick-arrow left">◀</div>
+          <div class="stick-arrow right">▶</div>
+          <div id="touchStickKnob" class="touch-stick-knob">🐰</div>
+        </div>
+      </div>
+      <div class="touch-right">
+        <div class="touch-sub-row">
+          <button id="btnTouchMap" type="button" class="touch-sub-btn">🗺️ 지도</button>
+          <button id="btnTouchReset" type="button" class="touch-sub-btn">🏠 복귀</button>
+        </div>
+        <button id="btnTouchAction" type="button" class="touch-action-btn">
+          <strong>🔱 공격 · 대화</strong>
+          <span>터치 (Space)</span>
+        </button>
+      </div>
+    </section>
 
     <!-- 하단 조작법 & 64비트 도트 도감 패널 -->
     <section class="control-panel">

@@ -19,6 +19,12 @@
   padding: 0;
 }
 
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   background: radial-gradient(circle at top, #283a52 0%, #161e2b 100%);
   color: var(--text-dark);
@@ -613,6 +619,7 @@ body {
   left: 18px;
   right: 18px;
   bottom: 16px;
+  cursor: pointer;
   background: rgba(255, 248, 235, 0.96);
   border: 4px solid var(--outline-brown);
   border-radius: 14px;
@@ -809,8 +816,319 @@ kbd {
   text-align: center;
 }
 
+/* ==========================================================================
+   모바일 전용 가상 터치 컨트롤러 (스마트폰/태블릿 자동 표시)
+   ========================================================================== */
+.mobile-controls {
+  display: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  background: rgba(255, 248, 235, 0.95);
+  border: 4px solid var(--outline-brown);
+  border-radius: 18px;
+  padding: 12px 18px;
+  box-shadow: 0 5px 0 var(--outline-brown);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mobile-controls.force-show {
+  display: flex;
+}
+
+.mobile-controls.force-hide {
+  display: none !important;
+}
+
+.touch-left,
+.touch-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.touch-stick-zone {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffdf7 0%, #ead5b0 100%);
+  border: 4px solid var(--outline-brown);
+  box-shadow: inset 0 4px 8px rgba(58, 32, 22, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.stick-arrow {
+  position: absolute;
+  font-size: 13px;
+  font-weight: 900;
+  color: rgba(58, 32, 22, 0.42);
+  pointer-events: none;
+}
+
+.stick-arrow.up { top: 8px; left: 50%; transform: translateX(-50%); }
+.stick-arrow.down { bottom: 8px; left: 50%; transform: translateX(-50%); }
+.stick-arrow.left { left: 10px; top: 50%; transform: translateY(-50%); }
+.stick-arrow.right { right: 10px; top: 50%; transform: translateY(-50%); }
+
+.touch-stick-knob {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ffe28a, #f2b705);
+  border: 4px solid var(--outline-brown);
+  box-shadow: 0 4px 0 var(--outline-brown);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  pointer-events: none;
+  transition: transform 0.04s linear;
+}
+
+.touch-sub-row {
+  display: flex;
+  gap: 8px;
+}
+
+.touch-sub-btn {
+  cursor: pointer;
+  background: var(--panel-warm);
+  color: var(--outline-brown);
+  border: 3px solid var(--outline-brown);
+  border-radius: 10px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 900;
+  box-shadow: 0 3px 0 var(--outline-brown);
+  touch-action: manipulation;
+}
+
+.touch-sub-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--outline-brown);
+}
+
+.touch-action-btn {
+  cursor: pointer;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ff859d, #e85d75);
+  color: #fffdf7;
+  border: 5px solid var(--outline-brown);
+  box-shadow: 0 6px 0 var(--outline-brown);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  touch-action: manipulation;
+}
+
+.touch-action-btn strong {
+  font-size: 14px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 var(--outline-brown);
+}
+
+.touch-action-btn span {
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.92;
+}
+
+.touch-action-btn:active,
+.touch-action-btn.pressed {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 var(--outline-brown);
+  background: linear-gradient(145deg, #f25f7c, #cc3f59);
+}
+
+/* 터치 기기 및 좁은 화면(핸드폰/태블릿)에서 터치패드 자동 표시! */
+@media (max-width: 900px), (pointer: coarse) {
+  .mobile-controls {
+    display: flex;
+  }
+}
+
 @media (max-width: 760px) {
+  body {
+    padding: 6px;
+  }
+
+  .game-shell {
+    gap: 8px;
+  }
+
+  .game-header {
+    padding: 8px 10px;
+    border-width: 3px;
+  }
+
+  .title-badge h1 {
+    font-size: 15px;
+  }
+
+  .version-tag {
+    display: none;
+  }
+
+  .stat-pill {
+    padding: 3px 6px;
+    font-size: 11px;
+    border-width: 2px;
+  }
+
+  .quest-bar {
+    padding: 6px 9px;
+    gap: 6px;
+    flex-wrap: wrap;
+    border-width: 3px;
+  }
+
+  .quest-text {
+    font-size: 12px;
+  }
+
+  .stage-wrapper {
+    border-width: 3px;
+    border-radius: 12px;
+  }
+
+  .overlay-screen {
+    padding: 8px;
+    align-items: center;
+  }
+
+  .title-card,
+  .quiz-card,
+  .choice-card {
+    padding: 12px 14px;
+    border-width: 3px;
+    max-height: 94%;
+    overflow-y: auto;
+  }
+
+  .title-main {
+    font-size: 18px;
+    margin-bottom: 6px;
+  }
+
+  .title-desc {
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+
+  .pixel-btn.big {
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+
+  .quiz-question {
+    font-size: 16px;
+    padding: 10px 8px;
+    margin-bottom: 8px;
+  }
+
+  .quiz-choice-btn {
+    padding: 8px;
+    font-size: 15px;
+  }
+
+  .dialogue-box,
+  .cutscene-bar,
+  .ending-bar {
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    padding: 8px 10px;
+    border-width: 3px;
+    gap: 8px;
+  }
+
+  .portrait-frame {
+    width: 64px;
+    height: 64px;
+  }
+
+  #portraitCanvas {
+    width: 58px;
+    height: 58px;
+  }
+
+  .dialogue-text,
+  .cutscene-text,
+  .ending-text {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .ending-title {
+    font-size: 15px;
+  }
+
+  .rhythm-controls {
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    padding: 6px 8px;
+    gap: 6px;
+    border-width: 3px;
+  }
+
+  .rhythm-status {
+    font-size: 10px;
+  }
+
+  .choice-top {
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .portrait-frame.small {
+    width: 60px;
+    height: 60px;
+  }
+
+  #choicePortraitCanvas {
+    width: 54px;
+    height: 54px;
+  }
+
+  .choice-option {
+    padding: 8px 10px;
+  }
+
+  .choice-option strong {
+    font-size: 13px;
+  }
+
+  .choice-option span {
+    font-size: 11px;
+  }
+
   .control-panel {
     grid-template-columns: 1fr;
+  }
+
+  .mobile-controls {
+    padding: 10px 14px;
+  }
+
+  .touch-stick-zone {
+    width: 118px;
+    height: 118px;
+  }
+
+  .touch-action-btn {
+    width: 96px;
+    height: 96px;
   }
 }
